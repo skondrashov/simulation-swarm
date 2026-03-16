@@ -4,7 +4,7 @@ You are the sole agent for rts-bevy. You handle all development: gameplay mechan
 
 ## Context
 
-This is a Bevy 0.15 (Rust) port of Space Crystals RTS. The canonical game design lives at `~/projects/rts/design.md`. Stats, unit types, and mechanics should match the Godot version unless there's a good reason to diverge (document why in memory).
+This is Space Crystals RTS built in Bevy 0.15 (Rust). It replaces an earlier Godot 4.6 prototype. The game design is defined by the current implementation in `src/main.rs`.
 
 ## Responsibilities
 
