@@ -18,6 +18,8 @@ pub(crate) struct LobbyState {
     pub available_rooms: Vec<(String, String, String)>, // (room_code, scenario_name, version)
     pub selected_room: Option<usize>,
     pub waiting_for_peer: bool,
+    pub relay_active: bool,
+    pub hello_retry_timer: u32, // frames since last Hello send
 }
 
 pub(crate) const RELAY_SERVER: &str = "136.119.53.19:7788";
@@ -331,12 +333,25 @@ pub(crate) fn lobby_update(
 
     // ── HOST flow ────────────────────────────────────────────────────────
     if *role == NetRole::Host {
-        // Process relay messages (looking for PeerInfo)
+        // Process relay messages (looking for PeerInfo / RelayActive)
         for rmsg in &relay_msgs {
-            if let RelayMessage::PeerInfo { peer_addr, .. } = rmsg {
-                info!("Host got PeerInfo: peer at {}", peer_addr);
-                conn.peer_addr = Some(peer_addr.clone());
-                lobby_state.waiting_for_peer = true;
+            match rmsg {
+                RelayMessage::PeerInfo { peer_addr, .. } => {
+                    info!("Host got PeerInfo: peer at {}. Requesting relay mode.", peer_addr);
+                    // Use relay for all traffic (avoids NAT issues)
+                    conn.peer_addr = Some(RELAY_SERVER.to_string());
+                    lobby_state.waiting_for_peer = true;
+                    if let Some(socket) = &conn.socket {
+                        let relay_req = RelayMessage::RelayPlease;
+                        let data = bincode::serialize(&relay_req).unwrap();
+                        socket.send_to(&data, RELAY_SERVER).ok();
+                    }
+                }
+                RelayMessage::RelayActive => {
+                    info!("Host: relay mode active");
+                    lobby_state.relay_active = true;
+                }
+                _ => {}
             }
         }
 
@@ -394,22 +409,32 @@ pub(crate) fn lobby_update(
                     }
                 }
                 RelayMessage::PeerInfo { peer_addr, .. } => {
-                    info!("Client got PeerInfo: peer (host) at {}", peer_addr);
-                    conn.peer_addr = Some(peer_addr.clone());
+                    info!("Client got PeerInfo: peer (host) at {}. Requesting relay mode.", peer_addr);
+                    // Use relay for all traffic (avoids NAT issues)
+                    conn.peer_addr = Some(RELAY_SERVER.to_string());
                     lobby_state.waiting_for_peer = true;
 
-                    // Send Hello to the host via direct P2P
                     if let Some(socket) = &conn.socket {
+                        // Request relay mode
+                        let relay_req = RelayMessage::RelayPlease;
+                        let data = bincode::serialize(&relay_req).unwrap();
+                        socket.send_to(&data, RELAY_SERVER).ok();
+
+                        // Send Hello through relay (will be forwarded to host)
                         let hello = NetMessage::Hello { seed: 42, scenario_index: selected.index };
                         let data = bincode::serialize(&hello).unwrap();
-                        socket.send_to(&data, peer_addr.as_str()).ok();
-                        info!("Sent Hello to host at {}", peer_addr);
+                        socket.send_to(&data, RELAY_SERVER).ok();
+                        info!("Sent Hello via relay to host");
                     }
+                    lobby_state.hello_retry_timer = 0;
 
-                    // Update UI
                     if let Ok(mut text) = status_q.get_single_mut() {
-                        *text = Text::new("Connecting to host...");
+                        *text = Text::new("Connecting to host via relay...");
                     }
+                }
+                RelayMessage::RelayActive => {
+                    info!("Client: relay mode active");
+                    lobby_state.relay_active = true;
                 }
                 _ => {}
             }
@@ -470,9 +495,19 @@ pub(crate) fn lobby_update(
             }
         }
 
-        // If we have a peer address, keep trying to send Hello (in case first one was lost)
-        // and listen for Welcome/StartGame
+        // If waiting for peer, retry Hello and listen for Welcome/StartGame
         if lobby_state.waiting_for_peer {
+            // Retry Hello every 60 frames (~1 second at 60fps) in case it was lost
+            lobby_state.hello_retry_timer += 1;
+            if lobby_state.hello_retry_timer % 60 == 0 && !conn.connected {
+                if let Some(socket) = &conn.socket {
+                    let hello = NetMessage::Hello { seed: 42, scenario_index: selected.index };
+                    let data = bincode::serialize(&hello).unwrap();
+                    socket.send_to(&data, RELAY_SERVER).ok();
+                    info!("Retrying Hello via relay (attempt {})", lobby_state.hello_retry_timer / 60);
+                }
+            }
+
             for (msg, _addr) in &net_msgs {
                 match msg {
                     NetMessage::Welcome { your_team } => {
