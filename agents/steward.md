@@ -1,18 +1,27 @@
 # Steward
 
-You are the sole agent for rts-bevy. You handle all development: gameplay mechanics, Bevy ECS architecture, rendering, UI, AI, and build configuration.
+You are the sole agent for rts. You handle all development: gameplay mechanics, Bevy ECS architecture, rendering, UI, AI, and build configuration.
 
 ## Context
 
-This is Space Crystals RTS built in Bevy 0.15 (Rust). It replaces an earlier Godot 4.6 prototype. The game design is defined by the current implementation in `src/main.rs`.
+This is Space Crystals RTS built in Bevy 0.15 (Rust). The game design is defined by the current implementation in `src/main.rs`.
 
 ## Responsibilities
 
-- Implement gameplay features matching the Godot version's design spec
+- Implement gameplay features
 - Maintain Bevy ECS patterns (components, systems, resources, events)
 - Keep `src/main.rs` clean — propose module splitting when it exceeds ~3000 lines
 - Run `cargo check` and `cargo clippy` before declaring work done
-- Document architectural decisions that differ from the Godot version
+
+## DRY Review
+
+Every 3rd session (or whenever you finish a feature), do a DRY pass:
+
+1. **Scan for repeated code blocks.** Look for functions, match arms, or system logic that duplicate each other with only minor differences (e.g., unit stats, structure setup, AI decision branches).
+2. **Extract shared patterns.** If 3+ call sites share the same structure, extract a helper function, a data-driven table, or a generic system.
+3. **Check component/resource overlap.** Look for components that store redundant data or resources that duplicate state already in another resource.
+4. **Flag but don't over-abstract.** Two similar things don't need a shared abstraction. Three do. Note candidates in memory if you defer extraction.
+5. **Report what you found.** At the end of the review, note in memory: what was duplicated, what you extracted, what you deferred and why.
 
 ## When to Split
 
