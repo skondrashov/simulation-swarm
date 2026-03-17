@@ -15,12 +15,13 @@ pub(crate) struct LobbyStatusText;
 /// Tracks room-browsing state for the client lobby.
 #[derive(Resource, Default)]
 pub(crate) struct LobbyState {
-    pub available_rooms: Vec<(String, String)>, // (room_code, scenario_name)
+    pub available_rooms: Vec<(String, String, String)>, // (room_code, scenario_name, version)
     pub selected_room: Option<usize>,
     pub waiting_for_peer: bool,
 }
 
 pub(crate) const RELAY_SERVER: &str = "136.119.53.19:7788";
+pub(crate) const GAME_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Relay protocol messages (for room-code matchmaking via relay server)
@@ -28,13 +29,13 @@ pub(crate) const RELAY_SERVER: &str = "136.119.53.19:7788";
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub(crate) enum RelayMessage {
-    Register { room_code: String, is_host: bool, scenario_name: String },
+    Register { room_code: String, is_host: bool, scenario_name: String, version: String },
     PeerInfo { peer_addr: String, you_are_host: bool },
     RelayPlease,
     RelayActive,
     Relay { data: Vec<u8> },
     ListRooms,
-    RoomList { rooms: Vec<(String, String)> },
+    RoomList { rooms: Vec<(String, String, String)> }, // (room_code, scenario_name, version)
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -210,6 +211,7 @@ pub(crate) fn lobby_setup(
                 room_code: conn.room_code.clone(),
                 is_host: true,
                 scenario_name,
+                version: GAME_VERSION.to_string(),
             };
             let data = bincode::serialize(&reg).unwrap();
             socket.send_to(&data, RELAY_SERVER).ok();
@@ -241,8 +243,9 @@ pub(crate) fn lobby_setup(
 pub(crate) fn lobby_ui_setup(mut commands: Commands, role: Res<NetRole>, conn: Res<NetConnection>) {
     let label = match *role {
         NetRole::Host => format!(
-            "Room: {} — Waiting for opponent...",
-            if conn.room_code.is_empty() { "????" } else { &conn.room_code }
+            "Room: {} — v{} — Waiting for opponent...",
+            if conn.room_code.is_empty() { "????" } else { &conn.room_code },
+            GAME_VERSION,
         ),
         NetRole::Client => "Fetching rooms...".to_string(),
         _ => "Lobby".to_string(),
@@ -380,9 +383,9 @@ pub(crate) fn lobby_update(
                             *text = Text::new("No rooms available. Press R to refresh.");
                         } else {
                             let mut lines = String::from("Available rooms:\n");
-                            for (i, (code, scenario)) in lobby_state.available_rooms.iter().enumerate() {
+                            for (i, (code, scenario, ver)) in lobby_state.available_rooms.iter().enumerate() {
                                 if i < 9 {
-                                    lines.push_str(&format!("  [{}] {} — {}\n", i + 1, code, scenario));
+                                    lines.push_str(&format!("  [{}] {} — {} (v{})\n", i + 1, code, scenario, ver));
                                 }
                             }
                             lines.push_str("\nPress 1-9 to join. R to refresh.");
@@ -439,6 +442,7 @@ pub(crate) fn lobby_update(
                             room_code: room_code.clone(),
                             is_host: false,
                             scenario_name: String::new(),
+                            version: GAME_VERSION.to_string(),
                         };
                         let data = bincode::serialize(&reg).unwrap();
                         socket.send_to(&data, RELAY_SERVER).ok();

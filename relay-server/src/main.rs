@@ -17,7 +17,7 @@ use serde::{Serialize, Deserialize};
 #[derive(Serialize, Deserialize, Debug)]
 enum RelayMessage {
     /// Client registers with a room code
-    Register { room_code: String, is_host: bool, scenario_name: String },
+    Register { room_code: String, is_host: bool, scenario_name: String, version: String },
     /// Server tells client about their peer's public address
     PeerInfo { peer_addr: String, you_are_host: bool },
     /// Client asks server to relay (hole punch failed)
@@ -29,7 +29,7 @@ enum RelayMessage {
     /// Client requests list of available rooms
     ListRooms,
     /// Server responds with available rooms
-    RoomList { rooms: Vec<(String, String)> },
+    RoomList { rooms: Vec<(String, String, String)> }, // (room_code, scenario_name, version)
 }
 
 struct Room {
@@ -38,6 +38,7 @@ struct Room {
     relay_mode: bool,
     created: Instant,
     scenario_name: String,
+    version: String,
 }
 
 fn main() {
@@ -122,8 +123,8 @@ fn main() {
         };
 
         match msg {
-            RelayMessage::Register { room_code, is_host, scenario_name } => {
-                println!("{} {} room '{}' (scenario: {})", from, if is_host { "hosting" } else { "joining" }, room_code, scenario_name);
+            RelayMessage::Register { room_code, is_host, scenario_name, version } => {
+                println!("{} {} room '{}' (scenario: {}, v{})", from, if is_host { "hosting" } else { "joining" }, room_code, scenario_name, version);
 
                 let room = rooms.entry(room_code.clone()).or_insert(Room {
                     host: None,
@@ -131,11 +132,13 @@ fn main() {
                     relay_mode: false,
                     created: Instant::now(),
                     scenario_name: String::new(),
+                    version: String::new(),
                 });
 
                 if is_host {
                     room.host = Some(from);
                     room.scenario_name = scenario_name;
+                    room.version = version;
                 } else {
                     room.client = Some(from);
                 }
@@ -165,9 +168,9 @@ fn main() {
 
             RelayMessage::ListRooms => {
                 println!("{} requested room list", from);
-                let available: Vec<(String, String)> = rooms.iter()
+                let available: Vec<(String, String, String)> = rooms.iter()
                     .filter(|(_, room)| room.host.is_some() && room.client.is_none())
-                    .map(|(code, room)| (code.clone(), room.scenario_name.clone()))
+                    .map(|(code, room)| (code.clone(), room.scenario_name.clone(), room.version.clone()))
                     .collect();
                 println!("Sending {} available rooms to {}", available.len(), from);
                 let msg = RelayMessage::RoomList { rooms: available };
