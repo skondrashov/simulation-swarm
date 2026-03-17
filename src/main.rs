@@ -636,6 +636,38 @@ mod tests {
         }
     }
 
+    // ── Hunger consume ─────────────────────────────────────────────────
+
+    #[test]
+    fn hunger_consume_gains_hp() {
+        let mut world = World::new();
+        world.insert_resource(net::GameRng::default());
+        world.insert_resource(FlashBuffer::default());
+        world.insert_resource(DebrisBuffer::default());
+        world.insert_resource(SpatialGrid::default());
+        world.insert_resource(HungerFeedback::default());
+
+        // Hunger particle with 3 HP next to a 1-HP enemy
+        let mut buf = SwarmBuffer::default();
+        let mut hunger_p = make_particle(Vec3::new(5.0, 0.3, 5.0), 1);
+        hunger_p.hp = 3;
+        buf.particles.push(hunger_p);
+        buf.particles.push(make_particle(Vec3::new(5.0, 0.3, 5.0), 0)); // enemy with 1 HP
+        world.insert_resource(buf);
+
+        run(&mut world, swarm_collision_system);
+
+        let buf = world.resource::<SwarmBuffer>();
+        // Enemy should be dead, Hunger should survive with boosted HP
+        let hunger_particles: Vec<_> = buf.particles.iter().filter(|p| p.owner == 1).collect();
+        assert_eq!(hunger_particles.len(), 1, "Hunger particle should survive");
+        assert!(
+            hunger_particles[0].hp >= 3,
+            "Hunger particle should have gained HP from consume, got {}",
+            hunger_particles[0].hp,
+        );
+    }
+
     // ── Unlock order ─────────────────────────────────────────────────────
 
     #[test]

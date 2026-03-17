@@ -3,6 +3,7 @@ mod hunger;
 mod whisper;
 
 use bevy::prelude::*;
+use std::collections::HashSet;
 
 use crate::types::{SwarmParticle, WallSlot};
 
@@ -87,6 +88,16 @@ impl FactionBehavior for FactionSteerer {
 #[derive(Resource)]
 pub(crate) struct FactionBehaviors {
     pub(crate) factions: [FactionSteerer; 3],
+}
+
+impl FactionBehaviors {
+    /// Returns the set of grid cells connected to Proof home base (Proof territory).
+    pub(crate) fn proof_territory(&self) -> &HashSet<(i32, i32)> {
+        match &self.factions[0] {
+            FactionSteerer::Proof(b) => &b.proof_connected,
+            _ => unreachable!("Faction 0 must be Proof"),
+        }
+    }
 }
 
 impl Default for FactionBehaviors {

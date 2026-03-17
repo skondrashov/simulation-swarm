@@ -360,6 +360,9 @@ pub(crate) fn swarm_simulate_system(
         steerer.prepare_tick(&buf.particles, &building_data[idx], &walls.slots);
     }
 
+    // Snapshot Proof territory for territory effects (denial + healing)
+    let proof_territory = faction_behaviors.proof_territory().clone();
+
     // Collect enemy base positions per team for multi-target grid expansion
     let mut enemy_bases_by_team: [Vec<Vec3>; 3] = [vec![], vec![], vec![]];
     for (tf, o, is_home) in proof_buildings.iter() {
@@ -501,6 +504,24 @@ pub(crate) fn swarm_simulate_system(
         let mut final_vel = result.new_vel + repel * 0.5;
         final_vel.y = 0.0;
         p.vel = final_vel.clamp_length_max(SWARM_SPEED * 1.5);
+
+        // Proof territory effects
+        let cell = (p.pos.x.round() as i32, p.pos.z.round() as i32);
+        let in_proof_territory = proof_territory.contains(&cell);
+        if in_proof_territory {
+            if owner == 0 {
+                // Proof particles in own territory: regenerate 1 HP every 2 seconds
+                // At 30Hz, that's every 60 ticks. Use position hash for stagger.
+                let tick_hash = ((cell.0.wrapping_mul(73) ^ cell.1.wrapping_mul(137)) as u32) % 60;
+                if tick_hash == 0 && p.hp < SWARM_HP + 3 {
+                    p.hp += 1;
+                }
+            } else {
+                // Enemy particles in Proof territory: 50% speed penalty
+                p.vel *= 0.5;
+            }
+        }
+
         p.pos += p.vel * dt;
         let do_decay = if o_idx < 3 { faction_behaviors.factions[o_idx].decay_lifetime() } else { true };
         if do_decay { p.lifetime -= dt; }
@@ -512,7 +533,24 @@ pub(crate) fn swarm_simulate_system(
         // Whisper particles push but never deal building damage (spec: "no damage")
         if let Some((entity, shielded)) = hit_entity {
             if !shielded && owner != 2 {
-                *damage_map.entry(entity).or_insert(0) += p.building_dmg;
+                let mut dmg = p.building_dmg;
+                // Hunger density damage: bonus from nearby friendly swarm particles
+                if owner == 1 {
+                    let mut nearby = 0u32;
+                    for dx in -1..=1 {
+                        for dz in -1..=1 {
+                            if let Some(indices) = grid.cells.get(&(pcx + dx, pcz + dz)) {
+                                for &idx in indices {
+                                    if idx == i { continue; }
+                                    if swarm_snapshot[idx].1 == 1 { nearby += 1; }
+                                }
+                            }
+                        }
+                    }
+                    // +1 damage per 5 nearby friendlies (dense swarm hits harder)
+                    dmg += (nearby / 5) as i32;
+                }
+                *damage_map.entry(entity).or_insert(0) += dmg;
             }
             if flashes.particles.len() < FLASH_POOL_SIZE {
                 flashes.particles.push(FlashParticle {
@@ -659,6 +697,34 @@ pub(crate) fn swarm_collision_system(
             buf.particles[i].vel = Vec3::new(pb.x, 0.0, pb.z);
         }
     }
+
+    // Hunger consume: nearby Hunger particles gain +1 HP when an enemy dies
+    // (feeding frenzy — successful swarms get tankier)
+    for i in 0..buf.particles.len() {
+        if buf.particles[i].hp > 0 { continue; } // only dead particles
+        if buf.particles[i].owner == 1 { continue; } // Hunger doesn't feed on own dead
+        let dead_pos = buf.particles[i].pos;
+        let cx = (dead_pos.x / COLLISION_CELL).floor() as i32;
+        let cz = (dead_pos.z / COLLISION_CELL).floor() as i32;
+        // Find nearby Hunger particles and feed them
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                if let Some(indices) = grid.cells.get(&(cx + dx, cz + dz)) {
+                    for &idx in indices {
+                        if idx >= buf.particles.len() { continue; }
+                        if buf.particles[idx].owner != 1 { continue; }
+                        if buf.particles[idx].hp <= 0 { continue; }
+                        let d_sq = (buf.particles[idx].pos - dead_pos).length_squared();
+                        if d_sq < COLLISION_CELL * COLLISION_CELL {
+                            buf.particles[idx].hp += 1;
+                            break; // only one feeder per kill
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let mut i = buf.particles.len();
     while i > 0 {
         i -= 1;

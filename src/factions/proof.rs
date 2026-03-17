@@ -8,7 +8,7 @@ use super::{FactionBehavior, SteerContext, SteerResult};
 #[derive(Default)]
 pub(crate) struct ProofBehavior {
     proof_occupied: HashSet<(i32, i32)>,
-    proof_connected: HashSet<(i32, i32)>,
+    pub(crate) proof_connected: HashSet<(i32, i32)>,
     proof_claimed: HashSet<(i32, i32)>,
     building_radii: Vec<(Vec3, i32)>,
 }

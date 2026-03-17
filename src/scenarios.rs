@@ -333,6 +333,30 @@ pub(crate) fn proof_army_vs_hunger() -> ScenarioConfig {
     }
 }
 
+/// Proof starts with established territory (4 swarm colossi + military turret)
+/// vs aggressive Hunger with full tech and multiple swarm spawners.
+/// Tests territory denial (enemy slowdown) and territory healing.
+fn proof_territory_defense() -> ScenarioConfig {
+    ScenarioConfig {
+        name: "Territory Defense",
+        description: "Established Proof territory vs Hunger swarm rush",
+        player_faction: 0,
+        player_base_pos: Vec3::new(-30.0, 0.0, 28.0),
+        player_start_networks: NET_BUILD | NET_RESEARCH | NET_SWARM | NET_MINING | NET_MILITARY,
+        player_start_resources: 800.0,
+        player_start_units: vec![],
+        enemies: vec![
+            enemy(1, Vec3::new(30.0, 0.0, 28.0), ALL_NETS, 500.0, 2000, vec![
+                (Vec3::new(20.0, 0.0, 28.0), NET_SWARM, 1),
+                (Vec3::new(40.0, 0.0, 28.0), NET_SWARM, 1),
+                (Vec3::new(30.0, 0.0, 18.0), NET_SWARM, 1),
+                (Vec3::new(30.0, 0.0, 38.0), NET_FACTORY, 1),
+            ]),
+        ],
+        resource_patches: std_patches_2way(),
+    }
+}
+
 pub(crate) fn all_scenarios() -> Vec<ScenarioConfig> {
     vec![
         proof_sandbox(),       // 1
@@ -350,5 +374,6 @@ pub(crate) fn all_scenarios() -> Vec<ScenarioConfig> {
         proof_vs_whisper(),    // C
         proof_full_vs_hunger_swarm(), // D
         proof_army_vs_hunger(),       // E
+        proof_territory_defense(),    // F
     ]
 }
