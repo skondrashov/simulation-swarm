@@ -3,7 +3,7 @@ mod hunger;
 mod whisper;
 
 use bevy::prelude::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::types::{SwarmParticle, WallSlot};
 
@@ -96,6 +96,14 @@ impl FactionBehaviors {
         match &self.factions[0] {
             FactionSteerer::Proof(b) => &b.proof_connected,
             _ => unreachable!("Faction 0 must be Proof"),
+        }
+    }
+
+    /// Returns Whisper fog density grid: (cell_x, cell_z) at 4-unit resolution → particle count.
+    pub(crate) fn whisper_fog(&self) -> &HashMap<(i32, i32), u32> {
+        match &self.factions[2] {
+            FactionSteerer::Whisper(b) => &b.density_grid,
+            _ => unreachable!("Faction 2 must be Whisper"),
         }
     }
 }

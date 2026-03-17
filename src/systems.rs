@@ -362,6 +362,8 @@ pub(crate) fn swarm_simulate_system(
 
     // Snapshot Proof territory for territory effects (denial + healing)
     let proof_territory = faction_behaviors.proof_territory().clone();
+    // Snapshot Whisper fog density for attrition effects
+    let whisper_fog = faction_behaviors.whisper_fog().clone();
 
     // Collect enemy base positions per team for multi-target grid expansion
     let mut enemy_bases_by_team: [Vec<Vec3>; 3] = [vec![], vec![], vec![]];
@@ -519,6 +521,18 @@ pub(crate) fn swarm_simulate_system(
             } else {
                 // Enemy particles in Proof territory: 50% speed penalty
                 p.vel *= 0.5;
+            }
+        }
+
+        // Whisper fog attrition: enemy particles in dense fog decay faster
+        if owner != 2 {
+            let fog_cx = (p.pos.x / 4.0).floor() as i32; // WHISPER_DENSITY_CELL = 4.0
+            let fog_cz = (p.pos.z / 4.0).floor() as i32;
+            let fog_density = whisper_fog.get(&(fog_cx, fog_cz)).copied().unwrap_or(0);
+            if fog_density >= 3 {
+                // In Whisper fog: lose lifetime 2x faster + slight speed penalty
+                p.lifetime -= dt * 2.0;
+                p.vel *= 0.85;
             }
         }
 

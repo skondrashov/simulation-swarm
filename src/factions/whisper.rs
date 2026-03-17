@@ -20,7 +20,7 @@ pub(crate) struct WhisperBehavior {
     particle_lifetimes: Vec<f32>,
     /// Coarse spatial density grid of same-team particles, for gap-finding.
     /// Key: (cell_x, cell_z) at 4-unit resolution. Value: count of Whisper particles.
-    density_grid: HashMap<(i32, i32), u32>,
+    pub(crate) density_grid: HashMap<(i32, i32), u32>,
     /// Tick counter used to seed per-particle randomness.
     tick: u64,
 }

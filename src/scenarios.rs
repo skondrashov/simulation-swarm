@@ -375,5 +375,76 @@ pub(crate) fn all_scenarios() -> Vec<ScenarioConfig> {
         proof_full_vs_hunger_swarm(), // D
         proof_army_vs_hunger(),       // E
         proof_territory_defense(),    // F
+        hunger_feeding_frenzy(),      // G
+        combo_lab(),                  // H
+        whisper_fog_wall(),           // I
     ]
+}
+
+/// Hunger starts with swarm pressure and must consume enemy particles to snowball.
+/// Tests consume mechanic (HP gain on kill) and density damage.
+fn hunger_feeding_frenzy() -> ScenarioConfig {
+    ScenarioConfig {
+        name: "Feeding Frenzy",
+        description: "Hunger consume-and-grow vs entrenched Proof",
+        player_faction: 1,
+        player_base_pos: Vec3::new(-30.0, 0.0, 28.0),
+        player_start_networks: NET_BUILD | NET_RESEARCH | NET_SWARM | NET_MINING,
+        player_start_resources: 600.0,
+        player_start_units: vec![],
+        enemies: vec![
+            enemy(0, Vec3::new(30.0, 0.0, 28.0), NET_BUILD | NET_RESEARCH | NET_SWARM | NET_MILITARY | NET_DEFENSE, 800.0, 2000, vec![
+                (Vec3::new(20.0, 0.0, 28.0), NET_SWARM, 1),
+                (Vec3::new(40.0, 0.0, 28.0), NET_SWARM, 1),
+                (Vec3::new(30.0, 0.0, 38.0), NET_MILITARY, 1),
+            ]),
+        ],
+        resource_patches: std_patches_2way(),
+    }
+}
+
+/// All networks unlocked, high resources. Sandbox for testing combo effects.
+fn combo_lab() -> ScenarioConfig {
+    ScenarioConfig {
+        name: "Combo Lab",
+        description: "All networks + 5000 resources — test network combos",
+        player_faction: 0,
+        player_base_pos: Vec3::new(-30.0, 0.0, 28.0),
+        player_start_networks: ALL_NETS,
+        player_start_resources: 5000.0,
+        player_start_units: vec![],
+        enemies: vec![
+            enemy(1, Vec3::new(30.0, 0.0, 28.0), ALL_NETS, 5000.0, 3000, vec![]),
+        ],
+        resource_patches: vec![
+            (Vec3::new(-42.0, 0.0, 36.0), 10000.0, 20.0, 20),
+            (Vec3::new(-18.0, 0.0, 20.0), 10000.0, 20.0, 20),
+            (Vec3::new( 42.0, 0.0, 36.0), 10000.0, 20.0, 20),
+            (Vec3::new( 18.0, 0.0, 20.0), 10000.0, 20.0, 20),
+            (Vec3::new(  0.0, 0.0,  0.0), 10000.0, 20.0, 20),
+        ],
+    }
+}
+
+/// Whisper starts with heavy fog coverage (4 swarm colossi) vs aggressive Proof.
+/// Tests fog attrition (enemy lifetime drain) and pushback denial.
+fn whisper_fog_wall() -> ScenarioConfig {
+    ScenarioConfig {
+        name: "Fog Wall",
+        description: "Whisper fog attrition vs Proof grid advance",
+        player_faction: 2,
+        player_base_pos: Vec3::new(-30.0, 0.0, 28.0),
+        player_start_networks: NET_BUILD | NET_RESEARCH | NET_SWARM | NET_DEFENSE,
+        player_start_resources: 800.0,
+        player_start_units: vec![],
+        enemies: vec![
+            enemy(0, Vec3::new(30.0, 0.0, 28.0), ALL_NETS, 600.0, 2000, vec![
+                (Vec3::new(20.0, 0.0, 28.0), NET_SWARM, 1),
+                (Vec3::new(40.0, 0.0, 28.0), NET_SWARM, 1),
+                (Vec3::new(30.0, 0.0, 18.0), NET_MINING, 1),
+                (Vec3::new(30.0, 0.0, 38.0), NET_MILITARY, 1),
+            ]),
+        ],
+        resource_patches: std_patches_2way(),
+    }
 }
