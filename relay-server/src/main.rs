@@ -83,32 +83,21 @@ fn main() {
             }
         };
 
-        // Check if this is a relay-mode forwarding (raw game data, not a RelayMessage)
+        // Relay mode: forward ALL packets to the other client unconditionally.
+        // Don't try to interpret game data — NetMessage and RelayMessage have
+        // overlapping bincode discriminants that cause misrouting.
         if let Some(room_code) = addr_to_room.get(&from) {
             if let Some(room) = rooms.get(room_code) {
                 if room.relay_mode {
-                    // Forward to the other client
                     let peer = if Some(from) == room.host {
                         room.client
                     } else {
                         room.host
                     };
                     if let Some(peer_addr) = peer {
-                        // Try to deserialize as RelayMessage first
-                        if let Ok(msg) = bincode::deserialize::<RelayMessage>(&buf[..len]) {
-                            match msg {
-                                RelayMessage::Relay { data } => {
-                                    socket.send_to(&data, peer_addr).ok();
-                                    continue;
-                                }
-                                _ => {} // Fall through to handle as control message
-                            }
-                        } else {
-                            // Raw bytes — forward directly
-                            socket.send_to(&buf[..len], peer_addr).ok();
-                            continue;
-                        }
+                        socket.send_to(&buf[..len], peer_addr).ok();
                     }
+                    continue;
                 }
             }
         }
