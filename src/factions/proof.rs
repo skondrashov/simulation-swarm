@@ -2,54 +2,31 @@ use bevy::prelude::*;
 use std::collections::HashSet;
 
 use crate::constants::*;
-use crate::types::{SwarmParticle, WallSlot};
+use crate::types::{ProofGridTransform, SwarmParticle, WallSlot};
 use super::{FactionBehavior, SteerContext, SteerResult};
 
+#[derive(Default)]
 pub(crate) struct ProofBehavior {
     proof_occupied: HashSet<(i32, i32)>,
     pub(crate) proof_connected: HashSet<(i32, i32)>,
     proof_claimed: HashSet<(i32, i32)>,
     building_radii: Vec<(Vec3, i32)>,
-    pub(crate) grid_origin: Vec2,
-    pub(crate) grid_cos: f32,
-    pub(crate) grid_sin: f32,
-}
-
-impl Default for ProofBehavior {
-    fn default() -> Self {
-        Self {
-            proof_occupied: HashSet::new(),
-            proof_connected: HashSet::new(),
-            proof_claimed: HashSet::new(),
-            building_radii: Vec::new(),
-            grid_origin: Vec2::ZERO,
-            grid_cos: 1.0, // identity rotation
-            grid_sin: 0.0,
-        }
-    }
+    pub(crate) grid: ProofGridTransform,
 }
 
 impl ProofBehavior {
-    /// Convert world XZ to grid coordinates
-    fn world_to_grid(&self, wx: f32, wz: f32) -> (f32, f32) {
-        let rx = wx - self.grid_origin.x;
-        let rz = wz - self.grid_origin.y;
-        (rx * self.grid_cos + rz * self.grid_sin,
-         -rx * self.grid_sin + rz * self.grid_cos)
-    }
-
-    /// Convert world XZ to grid node (rounded)
     pub(crate) fn world_to_node(&self, wx: f32, wz: f32) -> (i32, i32) {
-        let (gx, gz) = self.world_to_grid(wx, wz);
-        (gx.round() as i32, gz.round() as i32)
+        self.grid.snap_to_node(Vec2::new(wx, wz))
     }
 
-    /// Convert grid node to world XZ
     fn node_to_world(&self, gx: i32, gz: i32) -> (f32, f32) {
-        let gxf = gx as f32;
-        let gzf = gz as f32;
-        (gxf * self.grid_cos - gzf * self.grid_sin + self.grid_origin.x,
-         gxf * self.grid_sin + gzf * self.grid_cos + self.grid_origin.y)
+        let v = self.grid.node_world_pos(gx, gz);
+        (v.x, v.y)
+    }
+
+    fn world_to_grid(&self, wx: f32, wz: f32) -> (f32, f32) {
+        let g = self.grid.world_to_grid(Vec2::new(wx, wz));
+        (g.x, g.y)
     }
 }
 

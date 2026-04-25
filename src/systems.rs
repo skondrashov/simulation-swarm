@@ -423,11 +423,8 @@ pub(crate) fn swarm_simulate_system(
         proof_buildings.iter().filter(|(_, o, _)| o.0 == 2).map(|(tf, _, is_home)| (tf.translation, is_home)).collect(),
     ];
 
-    // Copy grid transform into ProofBehavior
     if let crate::factions::FactionSteerer::Proof(ref mut pb) = faction_behaviors.factions[0] {
-        pb.grid_origin = proof_grid.origin;
-        pb.grid_cos = proof_grid.cos_a;
-        pb.grid_sin = proof_grid.sin_a;
+        pb.grid = proof_grid.clone();
     }
 
     for (idx, steerer) in faction_behaviors.factions.iter_mut().enumerate() {
