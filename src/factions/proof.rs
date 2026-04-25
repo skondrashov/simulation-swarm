@@ -5,12 +5,52 @@ use crate::constants::*;
 use crate::types::{SwarmParticle, WallSlot};
 use super::{FactionBehavior, SteerContext, SteerResult};
 
-#[derive(Default)]
 pub(crate) struct ProofBehavior {
     proof_occupied: HashSet<(i32, i32)>,
     pub(crate) proof_connected: HashSet<(i32, i32)>,
     proof_claimed: HashSet<(i32, i32)>,
     building_radii: Vec<(Vec3, i32)>,
+    pub(crate) grid_origin: Vec2,
+    pub(crate) grid_cos: f32,
+    pub(crate) grid_sin: f32,
+}
+
+impl Default for ProofBehavior {
+    fn default() -> Self {
+        Self {
+            proof_occupied: HashSet::new(),
+            proof_connected: HashSet::new(),
+            proof_claimed: HashSet::new(),
+            building_radii: Vec::new(),
+            grid_origin: Vec2::ZERO,
+            grid_cos: 1.0, // identity rotation
+            grid_sin: 0.0,
+        }
+    }
+}
+
+impl ProofBehavior {
+    /// Convert world XZ to grid coordinates
+    fn world_to_grid(&self, wx: f32, wz: f32) -> (f32, f32) {
+        let rx = wx - self.grid_origin.x;
+        let rz = wz - self.grid_origin.y;
+        (rx * self.grid_cos + rz * self.grid_sin,
+         -rx * self.grid_sin + rz * self.grid_cos)
+    }
+
+    /// Convert world XZ to grid node (rounded)
+    pub(crate) fn world_to_node(&self, wx: f32, wz: f32) -> (i32, i32) {
+        let (gx, gz) = self.world_to_grid(wx, wz);
+        (gx.round() as i32, gz.round() as i32)
+    }
+
+    /// Convert grid node to world XZ
+    fn node_to_world(&self, gx: i32, gz: i32) -> (f32, f32) {
+        let gxf = gx as f32;
+        let gzf = gz as f32;
+        (gxf * self.grid_cos - gzf * self.grid_sin + self.grid_origin.x,
+         gxf * self.grid_sin + gzf * self.grid_cos + self.grid_origin.y)
+    }
 }
 
 impl FactionBehavior for ProofBehavior {
@@ -23,18 +63,28 @@ impl FactionBehavior for ProofBehavior {
         // Build occupied set from Proof particles
         for p in particles {
             if p.owner == 0 {
-                self.proof_occupied.insert((p.pos.x.round() as i32, p.pos.z.round() as i32));
+                self.proof_occupied.insert(self.world_to_node(p.pos.x, p.pos.z));
                 if let Some(node) = p.grid_node {
                     self.proof_occupied.insert(node);
                 }
             }
         }
 
-        // Home base is the BFS seed — find it from buildings data
-        let proof_home = buildings.iter()
-            .find(|(_, is_home)| *is_home)
-            .map(|(pos, _)| (pos.x.round() as i32, pos.z.round() as i32))
-            .unwrap_or((-30, 28)); // fallback
+        // Buildings occupy a 4x4 grid area each (centered on grid intersection)
+        for &(pos, _) in buildings {
+            let (gcx, gcz) = self.world_to_grid(pos.x, pos.z);
+            let x0 = (gcx + 0.5).floor() as i32 - 2;
+            let z0 = (gcz + 0.5).floor() as i32 - 2;
+            for dx in 0..4 {
+                for dz in 0..4 {
+                    self.proof_occupied.insert((x0 + dx, z0 + dz));
+                    self.proof_claimed.insert((x0 + dx, z0 + dz));
+                }
+            }
+        }
+
+        // Home base is at grid origin (0, 0)
+        let proof_home = (0i32, 0i32);
         self.proof_occupied.insert(proof_home);
 
         // Build claimed set
@@ -62,17 +112,20 @@ impl FactionBehavior for ProofBehavior {
             }
         }
 
-        // Building radii: home base = 10, colossi = 8
+        // Building radii: home base = 10, nodes = 8
         for &(pos, is_home) in buildings {
             self.building_radii.push((pos, if is_home { 10 } else { 8 }));
         }
     }
 
     fn steer_particle(&mut self, ctx: &SteerContext<'_>, _particle_index: usize) -> SteerResult {
-        let my_node = (ctx.pos.x.round() as i32, ctx.pos.z.round() as i32);
+        let my_node = self.world_to_node(ctx.pos.x, ctx.pos.z);
 
-        if !self.proof_connected.contains(&my_node)
-            && ctx.grid_node.map_or(true, |n| !self.proof_connected.contains(&n))
+        let grid_node_connected = match ctx.grid_node {
+            Some(n) => self.proof_connected.contains(&n),
+            None => false,
+        };
+        if !self.proof_connected.contains(&my_node) && !grid_node_connected
         {
             // Cut off from home -- stranded, die fast
             return SteerResult {
@@ -82,13 +135,43 @@ impl FactionBehavior for ProofBehavior {
             };
         }
 
+        // ── Priority 1: attack enemies inside our grid territory ──
+        // Any drone (grid or free) chases nearby enemy swarm/buildings within the grid.
+        let in_territory = self.proof_connected.contains(&my_node);
+        if in_territory {
+            // Chase enemy swarm particles that entered our territory
+            if let Some(swarm_target) = ctx.nearest_enemy_swarm {
+                let enemy_node = self.world_to_node(swarm_target.x, swarm_target.z);
+                if self.proof_connected.contains(&enemy_node) {
+                    let to_enemy = (swarm_target - ctx.pos).normalize_or_zero();
+                    return SteerResult {
+                        new_vel: to_enemy * SWARM_SPEED * 1.2,
+                        grid_node_update: if ctx.grid_node.is_some() { Some(None) } else { None },
+                        lifetime_penalty: 0.0,
+                    };
+                }
+            }
+            // Attack enemy buildings inside our territory
+            if let Some(target) = ctx.nearest_enemy_target {
+                let enemy_node = self.world_to_node(target.x, target.z);
+                if self.proof_connected.contains(&enemy_node) && ctx.nearest_enemy_dist_sq < 15.0 * 15.0 {
+                    let to_target = (target - ctx.pos).normalize_or_zero();
+                    return SteerResult {
+                        new_vel: to_target * SWARM_SPEED,
+                        grid_node_update: if ctx.grid_node.is_some() { Some(None) } else { None },
+                        lifetime_penalty: 0.0,
+                    };
+                }
+            }
+        }
+
+        // ── Grid mode: already claimed a node, hold position ──
         if let Some((gx, gz)) = ctx.grid_node {
-            // Already claimed a node -- travel to it and hold
-            let target_pos = Vec3::new(gx as f32, ctx.pos.y, gz as f32);
+            let (wx, wz) = self.node_to_world(gx, gz);
+            let target_pos = Vec3::new(wx, ctx.pos.y, wz);
             let to_node = target_pos - ctx.pos;
             let dist = to_node.xz().length();
             if dist < 0.1 {
-                // Arrived -- hold position (snap done by caller)
                 return SteerResult {
                     new_vel: Vec3::ZERO,
                     grid_node_update: None,
@@ -103,13 +186,9 @@ impl FactionBehavior for ProofBehavior {
             }
         }
 
-        // No node claimed -- find one
-        // First check for unfilled wall slots (unclaimed only)
-        // NOTE: wall slot checking is handled in swarm_simulate_system before calling this,
-        //       but we also search for unclaimed grid nodes here.
+        // ── Free mode: try to claim a grid node ──
 
-        // Pick expansion direction — each particle targets a specific enemy base
-        // determined by its index, so the grid expands toward all enemies
+        // Pick expansion direction toward enemy bases
         let enemy_dir = if ctx.all_enemy_bases.len() > 1 {
             let target_base = ctx.all_enemy_bases[_particle_index % ctx.all_enemy_bases.len()];
             (target_base - ctx.pos).normalize_or_zero()
@@ -119,7 +198,7 @@ impl FactionBehavior for ProofBehavior {
                 .unwrap_or(Vec3::Z)
         };
 
-        // Search radius: 10 within 10u of home base, 8 within 8u of colossi, else 2
+        // Search radius: 10 within 10u of home base, 8 within 8u of nodes, else 2
         let mut search_radius = 2_i32;
         for &(bpos, bradius) in &self.building_radii {
             let d_sq = (bpos - ctx.pos).xz().length_squared();
@@ -131,14 +210,12 @@ impl FactionBehavior for ProofBehavior {
 
         let mut best_node: Option<(i32, i32)> = None;
         let mut best_dist_sq = f32::MAX;
-        let cx = ctx.pos.x.round() as i32;
-        let cz = ctx.pos.z.round() as i32;
+        let (cx, cz) = self.world_to_node(ctx.pos.x, ctx.pos.z);
 
         for r in 0..search_radius {
             let mut found_any = false;
             for gx in (cx - r)..=(cx + r) {
                 for gz in (cz - r)..=(cz + r) {
-                    // Circular distance check instead of square ring
                     let dx = (gx - cx) as f32;
                     let dz = (gz - cz) as f32;
                     let dist_sq = dx * dx + dz * dz;
@@ -146,9 +223,10 @@ impl FactionBehavior for ProofBehavior {
                     if r > 0 && dist_sq < ((r - 1) as f32 + 0.5) * ((r - 1) as f32 + 0.5) { continue; }
 
                     let node = (gx, gz);
+                    let (wx, wz) = self.node_to_world(gx, gz);
+                    if wx * wx + wz * wz > crate::constants::MAP_RADIUS * crate::constants::MAP_RADIUS { continue; }
                     if self.proof_claimed.contains(&node) { continue; }
 
-                    // Must be connected or adjacent to connected
                     let valid = self.proof_connected.contains(&node) || {
                         (-1..=1_i32).any(|ddx| (-1..=1_i32).any(|ddz|
                             (ddx != 0 || ddz != 0) && self.proof_connected.contains(&(gx + ddx, gz + ddz))
@@ -156,11 +234,9 @@ impl FactionBehavior for ProofBehavior {
                     };
                     if !valid { continue; }
 
-                    // Score: Euclidean distance biased toward enemy direction
-                    let node_pos = Vec3::new(gx as f32, 0.0, gz as f32);
+                    let node_pos = Vec3::new(wx, 0.0, wz);
                     let to_node = node_pos - ctx.pos;
                     let to_node_norm = to_node.normalize_or_zero();
-                    // Lower score = better. Penalize nodes away from enemy.
                     let score = dist_sq - enemy_dir.dot(to_node_norm) * 4.0;
                     if score < best_dist_sq {
                         best_dist_sq = score;
@@ -173,19 +249,20 @@ impl FactionBehavior for ProofBehavior {
         }
 
         if let Some(node) = best_node {
-            self.proof_claimed.insert(node); // block others from claiming
-            let target_pos = Vec3::new(node.0 as f32, ctx.pos.y, node.1 as f32);
+            self.proof_claimed.insert(node);
+            let (wx, wz) = self.node_to_world(node.0, node.1);
+            let target_pos = Vec3::new(wx, ctx.pos.y, wz);
             SteerResult {
                 new_vel: (target_pos - ctx.pos).normalize_or_zero() * SWARM_SPEED,
                 grid_node_update: Some(Some(node)),
                 lifetime_penalty: 0.0,
             }
         } else {
-            // No valid node found -- flow toward enemy base anyway
+            // No valid node found -- flow toward enemy
             if let Some(target) = ctx.nearest_enemy_target {
                 let to_target = (target - ctx.pos).normalize_or_zero();
                 SteerResult {
-                    new_vel: to_target * SWARM_SPEED * 0.5,
+                    new_vel: to_target * SWARM_SPEED,
                     grid_node_update: None,
                     lifetime_penalty: 0.0,
                 }

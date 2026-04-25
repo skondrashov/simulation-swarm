@@ -1,11 +1,18 @@
-// Clash — Three-Faction Swarm Demo
+// One Googol, A.D. — Three-Faction Swarm RTS
 // The Proof, The Hunger, and The Whisper spawn swarms in a triangular
 // map layout. Swarms collide in three-way front lines with faction-specific
 // visuals. Simulation runs on flat Vecs with spatial-grid collision.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod constants;
 mod types;
 mod factions;
+mod bubble;
+mod galaxy;
+mod hunger_mat;
+mod polyhedra;
+mod proof_edge;
+mod space_bg;
 mod net;
 mod scenarios;
 mod menu;
@@ -21,18 +28,88 @@ use factions::FactionBehaviors;
 use systems::*;
 
 fn main() {
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
+    // Parse CLI: --headless-host | --headless-join ROOM | --relay ADDR | --balance SCENARIO
+    let args: Vec<String> = std::env::args().collect();
+    let mut headless = HeadlessConfig::default();
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--headless-host" => { headless.enabled = true; headless.host = true; }
+            "--headless-join" => {
+                headless.enabled = true;
+                headless.host = false;
+                i += 1;
+                if i < args.len() { headless.room_code = args[i].clone(); }
+            }
+            "--relay" => {
+                i += 1;
+                if i < args.len() { headless.relay_addr = args[i].clone(); }
+            }
+            "--balance" => {
+                i += 1;
+                if i < args.len() {
+                    headless.balance_scenario = args[i].clone();
+                    headless.enabled = true; // balance implies headless
+                }
+            }
+            "--ticks" => {
+                i += 1;
+                if i < args.len() {
+                    headless.max_ticks = args[i].parse().unwrap_or(3000);
+                }
+            }
+            "--seed" => {
+                i += 1;
+                if i < args.len() {
+                    headless.balance_seed = args[i].parse().unwrap_or(42);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    // Apply balance mode defaults
+    if !headless.balance_scenario.is_empty() {
+        if headless.max_ticks == 0 { headless.max_ticks = 3000; }
+        if headless.balance_seed == 0 { headless.balance_seed = 42; }
+    }
+
+    let mut app = App::new();
+    app.add_plugins(bevy_embedded_assets::EmbeddedAssetPlugin::default());
+
+    if headless.enabled {
+        // Headless: full plugins but no window
+        app.add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: None,
+            exit_condition: bevy::window::ExitCondition::DontExit,
+            ..default()
+        }));
+    } else {
+        app.add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Clash".into(),
+                title: "One Googol, A.D.".into(),
                 resolution: (1280.0, 720.0).into(),
                 ..default()
             }),
             ..default()
-        }))
-        .add_plugins(FrameTimeDiagnosticsPlugin::default())
+        }));
+    }
+
+    app.insert_resource(headless.clone());
+
+    if !headless.enabled {
+        app.add_plugins(FrameTimeDiagnosticsPlugin);
+    }
+    // Material plugins must always run — they register asset types needed by setup
+    app.add_plugins(bubble::BubbleMaterialPlugin);
+    app.add_plugins(space_bg::SpaceBgPlugin);
+    app.add_plugins(galaxy::GalaxyPlugin);
+    app.add_plugins(hunger_mat::HungerPlugin);
+    app.add_plugins(proof_edge::ProofEdgePlugin);
+
+    app
         .init_state::<GamePhase>()
-        .insert_resource(ClearColor(Color::linear_rgb(0.01, 0.01, 0.03)))
+        .insert_resource(ClearColor(Color::linear_rgb(0.0, 0.0, 0.0)))
         .insert_resource(SwarmBuffer::default())
         .insert_resource(FlashBuffer::default())
         .insert_resource(DebrisBuffer::default())
@@ -47,32 +124,50 @@ fn main() {
         .insert_resource(HungerFeedback::default())
         .insert_resource(ResourceTracker::default())
         .insert_resource(GameResult::default())
+        .insert_resource(WhisperField::default())
+        .insert_resource(WhisperRage::default())
+        .insert_resource(GridPulses::default())
+        .insert_resource(ProofGridTransform::default())
         .insert_resource(OverlayVisible(false))
+        .insert_resource(FieldTuner::default())
         .insert_resource(FactionBehaviors::default())
         .insert_resource(net::NetRole::default())
         .insert_resource(net::NetConnection::default())
         .insert_resource(net::InputBuffer::default())
         .insert_resource(net::GameRng::default())
         .insert_resource(net::LobbyState::default())
-        .insert_resource(MenuMode::default())
+        .insert_resource(BalanceMetrics::default())
         .insert_resource(CameraController {
             pos: Vec3::ZERO,
             target_pos: Vec3::ZERO,
             yaw: 0.0,
             target_yaw: 0.0,
-            zoom: 70.0,
-            target_zoom: 70.0,
+            zoom: 180.0,
+            target_zoom: 180.0,
             pitch: 55.0_f32.to_radians(),
+            target_pitch: 55.0_f32.to_radians(),
+            dragging: false,
+            last_mouse: Vec2::ZERO,
         })
         .insert_resource(Time::<Fixed>::from_hz(SIM_HZ as f64))
+        .add_plugins(menu::MenuPlugin)
         .add_systems(Startup, setup::spawn_camera)
-        .add_systems(OnEnter(GamePhase::Menu), menu::menu_setup)
-        .add_systems(Update, menu::menu_input.run_if(in_state(GamePhase::Menu)))
-        .add_systems(OnExit(GamePhase::Menu), menu::menu_cleanup)
+        .add_systems(Update, headless_auto_start)
+        .add_systems(Update, balance_auto_start)
+        .add_systems(FixedUpdate, (headless_auto_play, headless_tick_logger)
+            .chain()
+            .run_if(in_state(GamePhase::Playing)))
+        .add_systems(FixedUpdate, (balance_metrics_system, balance_exit_system)
+            .chain()
+            .run_if(in_state(GamePhase::Playing)))
         .add_systems(OnEnter(GamePhase::Lobby), (net::lobby_setup, net::lobby_ui_setup))
         .add_systems(Update, net::lobby_update.run_if(in_state(GamePhase::Lobby)))
         .add_systems(OnExit(GamePhase::Lobby), net::lobby_ui_cleanup)
         .add_systems(OnEnter(GamePhase::Playing), setup::setup)
+        .add_systems(OnExit(GamePhase::Playing), (cleanup_game_entities, cleanup_game_resources))
+        .add_systems(Update, escape_to_menu_system
+            .before(build_system)
+            .run_if(in_state(GamePhase::Playing)))
         .add_systems(
             FixedUpdate,
             (
@@ -82,31 +177,82 @@ fn main() {
                 .chain()
                 .run_if(in_state(GamePhase::Playing)),
         )
+        // ── FixedUpdate: simulation pipeline ──
+        // Phase 0: Construction progression (may spawn new buildings / mutate SwarmBuffer)
+        // Must run before auto_connect_nodes so newly finished buildings join the network
+        // this tick. Lives in FixedUpdate (not Update) because it advances GameRng and
+        // mutates authoritative game state — running at variable framerate desyncs.
+        // proof_grid_displacement_system runs next because spawn_node() in the Done
+        // phase attaches NeedsGridDisplacement to new Proof buildings, and that
+        // displacement mutates SwarmBuffer velocities (game state, must be deterministic).
+        .add_systems(
+            FixedUpdate,
+            (construction_progress_system, proof_grid_displacement_system)
+                .chain()
+                .after(net::apply_remote_inputs_system)
+                .run_if(in_state(GamePhase::Playing)),
+        )
+        // Phase 1: Network connectivity (computes combo_map used by everything below)
+        .add_systems(
+            FixedUpdate,
+            (auto_connect_nodes, network_connectivity_system)
+                .chain()
+                .after(proof_grid_displacement_system)
+                .run_if(in_state(GamePhase::Playing)),
+        )
+        // Phase 2: Economy + production (all read combo_map, mutate different resources)
         .add_systems(
             FixedUpdate,
             (
-                network_connectivity_system,
                 mining_system,
                 track_resources_system,
                 research_system,
-                ai_opponent_system,
                 factory_system,
                 defense_aura_system,
-                gathering_swarm_system,
+                ai_opponent_system,
+            )
+                .after(network_connectivity_system)
+                .run_if(in_state(GamePhase::Playing)),
+        )
+        // Phase 3: Swarm lifecycle (must be sequential: spawn → move → collide)
+        .add_systems(
+            FixedUpdate,
+            (
                 swarm_spawn_system,
                 swarm_wall_system,
+                gathering_swarm_system,
                 swarm_simulate_system,
                 swarm_collision_system,
                 swarm_gather_collision_system,
+            )
+                .chain()
+                .after(network_connectivity_system)
+                .run_if(in_state(GamePhase::Playing)),
+        )
+        // Phase 4: Combat + death + combo mechanics
+        .add_systems(
+            FixedUpdate,
+            (
                 clearer_attack_system,
                 unit_combat_system,
                 line_sweeper_system,
+                proof_defense_grid_system,
+                whisper_rage_system,
                 death_system,
+            )
+                .chain()
+                .after(swarm_collision_system)
+                .run_if(in_state(GamePhase::Playing)),
+        )
+        // Phase 5: Independent systems (no ordering constraints between them)
+        .add_systems(
+            FixedUpdate,
+            (
+                whisper_field_system,
                 flash_simulate_system,
                 debris_simulate_system,
                 mobile_unit_system,
             )
-                .chain()
                 .after(net::apply_remote_inputs_system)
                 .run_if(in_state(GamePhase::Playing)),
         )
@@ -122,11 +268,21 @@ fn main() {
                 sync_flash_pool,
                 sync_debris_pool,
                 sync_network_beam_pool,
+                sync_whisper_beams,
+                sync_hunger_beams,
                 sync_gather_pool,
+            )
+                .run_if(in_state(GamePhase::Playing)),
+        )
+        .add_systems(
+            Update,
+            (
                 beam_cleanup_system,
                 wall_ghost_system,
                 health_bar_system,
                 build_system,
+                build_preview_system,
+                build_menu_system,
                 selection_info_system,
                 selection_ring_system,
                 update_hud,
@@ -136,8 +292,15 @@ fn main() {
         .add_systems(
             Update,
             (
+                assembly_face_animation,
+                whisper_rift_animation,
+                whisper_tendril_system,
+                field_tuner_system,
+                hunger_bulge_system,
+                proof_grid_lines_system,
                 proof_grid_overlay_system,
                 hunger_cloud_overlay_system,
+                galaxy_depletion_system,
                 whisper_fog_overlay_system,
                 hunger_pulse_system,
                 game_result_system,
@@ -173,9 +336,9 @@ mod tests {
         world.insert_resource(SwarmBuffer::default());
         world.insert_resource(NetworkState::default());
         world.insert_resource(HungerFeedback::default());
-        world.insert_resource(net::GameRng::default());
 
-        for team in 0..3u8 {
+        // Only Proof (0) and Hunger (1) use particles; Whisper (2) uses HP field
+        for team in 0..2u8 {
             world.spawn((
                 Transform::from_xyz(team as f32 * 30.0, 0.0, 0.0),
                 SwarmSpawner { target: Vec3::ZERO, rate: SPAWNS_PER_TICK },
@@ -191,11 +354,9 @@ mod tests {
         let buf = world.resource::<SwarmBuffer>();
         let t0 = buf.particles.iter().filter(|p| p.owner == 0).count();
         let t1 = buf.particles.iter().filter(|p| p.owner == 1).count();
-        let t2 = buf.particles.iter().filter(|p| p.owner == 2).count();
 
         assert!(t0 > 0, "Team 0 should have particles");
         assert!(t1 > 0, "Team 1 should have particles");
-        assert!(t2 > 0, "Team 2 should have particles");
     }
 
     #[test]
@@ -207,7 +368,7 @@ mod tests {
         world.insert_resource(HungerFeedback::default());
         world.insert_resource(net::GameRng::default());
 
-        // Single spawner → cap = SWARM_CAP_PER_BUILDING (2000)
+        // Single spawner → cap = PROOF_SWARM_CAP[1] (1 node)
         world.spawn((
             Transform::default(),
             SwarmSpawner { target: Vec3::X * 10.0, rate: SPAWNS_PER_TICK },
@@ -219,11 +380,12 @@ mod tests {
             run(&mut world, swarm_spawn_system);
         }
 
+        let cap = PROOF_SWARM_CAP[1];
         let buf = world.resource::<SwarmBuffer>();
         assert!(
-            buf.particles.len() <= SWARM_CAP_PER_BUILDING,
+            buf.particles.len() <= cap,
             "Should not exceed cap {} but got {}",
-            SWARM_CAP_PER_BUILDING,
+            cap,
             buf.particles.len()
         );
     }
@@ -264,6 +426,7 @@ mod tests {
             building_dmg: 1,
             is_wall: false,
             grid_node: None,
+            mode: DroneMode::Free,
         }
     }
 
@@ -275,6 +438,9 @@ mod tests {
         world.insert_resource(DebrisBuffer::default());
         world.insert_resource(SpatialGrid::default());
         world.insert_resource(HungerFeedback::default());
+        world.insert_resource(WhisperField::default());
+        world.insert_resource(WhisperRage::default());
+        world.insert_resource(NetworkState::default());
         world.insert_resource(net::GameRng::default());
 
         let mut buf = SwarmBuffer::default();
@@ -299,6 +465,9 @@ mod tests {
         world.insert_resource(DebrisBuffer::default());
         world.insert_resource(SpatialGrid::default());
         world.insert_resource(HungerFeedback::default());
+        world.insert_resource(WhisperField::default());
+        world.insert_resource(WhisperRage::default());
+        world.insert_resource(NetworkState::default());
         world.insert_resource(net::GameRng::default());
 
         let mut buf = SwarmBuffer::default();
@@ -320,6 +489,9 @@ mod tests {
         world.insert_resource(DebrisBuffer::default());
         world.insert_resource(SpatialGrid::default());
         world.insert_resource(HungerFeedback::default());
+        world.insert_resource(WhisperField::default());
+        world.insert_resource(WhisperRage::default());
+        world.insert_resource(NetworkState::default());
         world.insert_resource(net::GameRng::default());
 
         let mut buf = SwarmBuffer::default();
@@ -348,6 +520,9 @@ mod tests {
         world.insert_resource(DebrisBuffer::default());
         world.insert_resource(SpatialGrid::default());
         world.insert_resource(HungerFeedback::default());
+        world.insert_resource(WhisperField::default());
+        world.insert_resource(WhisperRage::default());
+        world.insert_resource(NetworkState::default());
         world.insert_resource(net::GameRng::default());
 
         let mut buf = SwarmBuffer::default();
@@ -364,7 +539,7 @@ mod tests {
     // ── Network connectivity ─────────────────────────────────────────────
 
     #[test]
-    fn network_connects_nearby_colossi() {
+    fn network_connects_nearby_nodes() {
         let mut world = World::new();
         world.insert_resource(net::GameRng::default());
         world.insert_resource(NetworkState::default());
@@ -373,6 +548,7 @@ mod tests {
         world.spawn((
             Transform::from_xyz(0.0, 5.0, 0.0),
             Owner(0),
+            Building,
             HomeBase {
                 unlocked_networks: NET_BUILD | NET_SWARM,
                 resources: 0.0,
@@ -381,32 +557,35 @@ mod tests {
             Health { current: 2000, max: 2000 },
         ));
 
-        // Colossus within range
+        // Node within range
         world.spawn((
             Transform::from_xyz(10.0, 3.5, 0.0),
             Owner(0),
-            Colossus { network_flags: NET_SWARM, level: 1 },
+            NetworkNode { network_flags: NET_SWARM, level: 1 },
             Health { current: 800, max: 800 },
             Building,
+            NetworkConnections::default(),
         ));
 
-        // Colossus out of range
+        // Node out of range
         world.spawn((
             Transform::from_xyz(100.0, 3.5, 0.0),
             Owner(0),
-            Colossus { network_flags: NET_MINING, level: 1 },
+            NetworkNode { network_flags: NET_MINING, level: 1 },
             Health { current: 800, max: 800 },
             Building,
+            NetworkConnections::default(),
         ));
 
+        run(&mut world, auto_connect_nodes);
         run(&mut world, network_connectivity_system);
 
         let ns = world.resource::<NetworkState>();
-        assert_eq!(ns.beam_pairs.len(), 1, "Only nearby colossus should connect");
+        assert_eq!(ns.beam_pairs.len(), 1, "Only nearby node should connect");
     }
 
     #[test]
-    fn dead_colossus_not_connected() {
+    fn dead_node_not_connected() {
         let mut world = World::new();
         world.insert_resource(net::GameRng::default());
         world.insert_resource(NetworkState::default());
@@ -414,6 +593,7 @@ mod tests {
         world.spawn((
             Transform::from_xyz(0.0, 5.0, 0.0),
             Owner(0),
+            Building,
             HomeBase {
                 unlocked_networks: NET_BUILD,
                 resources: 0.0,
@@ -425,15 +605,17 @@ mod tests {
         world.spawn((
             Transform::from_xyz(10.0, 3.5, 0.0),
             Owner(0),
-            Colossus { network_flags: NET_SWARM, level: 1 },
+            NetworkNode { network_flags: NET_SWARM, level: 1 },
             Health { current: 0, max: 800 }, // dead
             Building,
+            NetworkConnections::default(),
         ));
 
+        run(&mut world, auto_connect_nodes);
         run(&mut world, network_connectivity_system);
 
         let ns = world.resource::<NetworkState>();
-        assert_eq!(ns.beam_pairs.len(), 0, "Dead colossus should not connect");
+        assert_eq!(ns.beam_pairs.len(), 0, "Dead node should not connect");
     }
 
     // ── Gathering ────────────────────────────────────────────────────────
@@ -442,10 +624,7 @@ mod tests {
     fn gather_max_per_team_thirds() {
         let mut world = World::new();
         world.insert_resource(net::GameRng::default());
-        world.insert_resource(NetworkState {
-            beam_pairs: Vec::new(),
-            combo_map: HashMap::new(),
-        });
+        world.insert_resource(NetworkState::default());
         world.insert_resource(GatherBuffer::default());
 
         // This test just verifies the constant math
@@ -481,7 +660,8 @@ mod tests {
 
         let mut behavior = ProofBehavior::default();
 
-        // A particle far from the Proof home base (-30, 28) with no connection path
+        // Grid origin at (0,0) by default. Connected particle at grid node (0,0).
+        // Stranded particle at grid node (50, -50) — far from home with no path.
         let stranded_pos = Vec3::new(50.0, 0.3, -50.0);
         let stranded = SwarmParticle {
             pos: stranded_pos,
@@ -492,22 +672,24 @@ mod tests {
             building_dmg: 1,
             is_wall: false,
             grid_node: Some((50, -50)),
+            mode: DroneMode::Grid,
         };
 
-        // A connected particle near home base
         let connected = SwarmParticle {
-            pos: Vec3::new(-30.0, 0.3, 28.0),
+            pos: Vec3::new(0.0, 0.3, 0.0),
             vel: Vec3::ZERO,
             lifetime: f32::MAX,
             owner: 0,
             hp: SWARM_HP,
             building_dmg: 1,
             is_wall: false,
-            grid_node: Some((-30, 28)),
+            grid_node: Some((0, 0)),
+            mode: DroneMode::Grid,
         };
 
         let particles = vec![connected, stranded];
-        behavior.prepare_tick(&particles, &[], &[]);
+        let home_buildings = vec![(Vec3::ZERO, true)]; // home base at origin
+        behavior.prepare_tick(&particles, &home_buildings, &[]);
 
         let ctx = SteerContext {
             pos: stranded_pos,
@@ -553,6 +735,7 @@ mod tests {
         world.insert_resource(NetworkState {
             beam_pairs: Vec::new(),
             combo_map,
+            team_combo_flags: [0; 3],
         });
 
         run(&mut world, swarm_spawn_system);
@@ -588,6 +771,7 @@ mod tests {
         world.insert_resource(NetworkState {
             beam_pairs: Vec::new(),
             combo_map,
+            team_combo_flags: [0; 3],
         });
 
         run(&mut world, swarm_spawn_system);
@@ -622,6 +806,7 @@ mod tests {
         world.insert_resource(NetworkState {
             beam_pairs: Vec::new(),
             combo_map,
+            team_combo_flags: [0; 3],
         });
 
         run(&mut world, swarm_spawn_system);
@@ -646,6 +831,9 @@ mod tests {
         world.insert_resource(DebrisBuffer::default());
         world.insert_resource(SpatialGrid::default());
         world.insert_resource(HungerFeedback::default());
+        world.insert_resource(WhisperField::default());
+        world.insert_resource(WhisperRage::default());
+        world.insert_resource(NetworkState::default());
 
         // Hunger particle with 3 HP next to a 1-HP enemy
         let mut buf = SwarmBuffer::default();
@@ -668,17 +856,157 @@ mod tests {
         );
     }
 
-    // ── Unlock order ─────────────────────────────────────────────────────
+    // ── Unlock table ──────────────────────────────────────────────────────
 
     #[test]
-    fn unlock_order_costs() {
-        assert_eq!(UNLOCK_ORDER.len(), 6, "UNLOCK_ORDER should have 6 entries");
-        for i in 1..UNLOCK_ORDER.len() {
-            assert!(
-                UNLOCK_ORDER[i].1 > UNLOCK_ORDER[i - 1].1,
-                "UNLOCK_ORDER costs should increase monotonically: entry {} ({}) should be > entry {} ({})",
-                i, UNLOCK_ORDER[i].1, i - 1, UNLOCK_ORDER[i - 1].1
-            );
+    fn unlock_tables_valid() {
+        // Each faction has 6 unlockable networks, all with positive cost
+        for faction in 0..3u8 {
+            let table = faction_unlock(faction);
+            assert_eq!(table.len(), 6, "Faction {} should have 6 unlock entries", faction);
+            for &(flag, cost) in table {
+                assert!(flag != 0, "Flag should not be 0");
+                assert!(cost > 0.0, "Cost should be positive");
+            }
         }
+    }
+
+    // ── Balance infrastructure ───────────────────────────────────────────
+
+    #[test]
+    fn balance_scenarios_exist() {
+        let scenarios = scenarios::all_scenarios();
+        let names: Vec<&str> = scenarios.iter().map(|s| s.name).collect();
+        assert!(names.contains(&"swarm_proof_vs_hunger"),
+            "swarm_proof_vs_hunger scenario should exist");
+        assert!(names.contains(&"swarm_proof_vs_whisper"),
+            "swarm_proof_vs_whisper scenario should exist");
+        assert!(names.contains(&"swarm_hunger_vs_whisper"),
+            "swarm_hunger_vs_whisper scenario should exist");
+    }
+
+    #[test]
+    fn balance_scenarios_have_swarm_enabled() {
+        let scenarios = scenarios::all_scenarios();
+        for s in &scenarios {
+            if s.name.starts_with("swarm_") {
+                assert!(s.player_start_networks & NET_SWARM != 0,
+                    "Balance scenario '{}' player should have NET_SWARM", s.name);
+                for enemy in &s.enemies {
+                    assert!(enemy.start_networks & NET_SWARM != 0,
+                        "Balance scenario '{}' enemy faction {} should have NET_SWARM",
+                        s.name, enemy.faction);
+                }
+                assert!(!s.ai_enabled,
+                    "Balance scenario '{}' should have ai_enabled=false", s.name);
+            }
+        }
+    }
+
+    #[test]
+    fn balance_swarm_proof_vs_hunger_spawns() {
+        // Set up: 2 spawners (Proof + Hunger), run swarm_spawn_system for 900 ticks
+        let mut world = World::new();
+        world.insert_resource(net::GameRng::new(42));
+        world.insert_resource(SwarmBuffer::default());
+        world.insert_resource(NetworkState::default());
+        world.insert_resource(HungerFeedback::default());
+
+        // Proof spawner targeting Hunger base
+        world.spawn((
+            Transform::from_xyz(PROOF_BASE_POS.0, 0.0, PROOF_BASE_POS.2),
+            SwarmSpawner { target: Vec3::new(HUNGER_BASE_POS.0, 0.0, HUNGER_BASE_POS.2), rate: SPAWNS_PER_TICK },
+            Owner(0),
+            Health { current: 5000, max: 5000 },
+        ));
+
+        // Hunger spawner targeting Proof base
+        world.spawn((
+            Transform::from_xyz(HUNGER_BASE_POS.0, 0.0, HUNGER_BASE_POS.2),
+            SwarmSpawner { target: Vec3::new(PROOF_BASE_POS.0, 0.0, PROOF_BASE_POS.2), rate: SPAWNS_PER_TICK },
+            Owner(1),
+            Health { current: 5000, max: 5000 },
+        ));
+
+        for _ in 0..900 {
+            run(&mut world, swarm_spawn_system);
+        }
+
+        let buf = world.resource::<SwarmBuffer>();
+        let t0 = buf.particles.iter().filter(|p| p.owner == 0).count();
+        let t1 = buf.particles.iter().filter(|p| p.owner == 1).count();
+
+        assert!(t0 > 100, "Proof should have >100 particles after 900 ticks, got {}", t0);
+        assert!(t1 > 100, "Hunger should have >100 particles after 900 ticks, got {}", t1);
+        // Both teams should have meaningful counts. Exact ratio depends on per-faction
+        // cap tables and spawn rates — the balancer will tune these. For now, just
+        // verify both sides are active and neither is completely dominated.
+        let ratio = t0.max(t1) as f64 / t0.min(t1).max(1) as f64;
+        assert!(ratio < 4.0,
+            "Swarm counts should be within 4x: proof={}, hunger={}, ratio={:.1}", t0, t1, ratio);
+    }
+
+    #[test]
+    fn balance_whisper_field_fills() {
+        // Set up: Whisper field with home base, run whisper_field_system for 900 ticks
+        let mut world = World::new();
+        world.insert_resource(net::GameRng::new(42));
+        world.insert_resource(NetworkState::default());
+
+        // Pre-fill the field like setup.rs does for a Whisper with NET_SWARM
+        let mut field = WhisperField::default();
+        field.origin = Vec2::new(WHISPER_BASE_POS.0, WHISPER_BASE_POS.2);
+        field.cells.insert((0, 0), 200.0);
+        field.total_hp = 200.0;
+        world.insert_resource(field);
+
+        // Whisper home base with NET_SWARM (enables field pumping)
+        world.spawn((
+            Transform::from_xyz(WHISPER_BASE_POS.0, 0.0, WHISPER_BASE_POS.2),
+            Owner(2),
+            Building,
+            HomeBase {
+                unlocked_networks: NET_BUILD | NET_SWARM,
+                resources: 99999.0,
+                research_progress: 0.0,
+            },
+            Health { current: 5000, max: 5000 },
+            SwarmSpawner { target: Vec3::ZERO, rate: 3 },
+        ));
+
+        for _ in 0..900 {
+            run(&mut world, whisper_field_system);
+        }
+
+        let field = world.resource::<WhisperField>();
+        assert!(field.total_hp > 100.0,
+            "Whisper field total_hp should be >100 after 900 ticks, got {:.1}", field.total_hp);
+        assert!(field.cells.len() > 5,
+            "Whisper field should have >5 cells after 900 ticks, got {}", field.cells.len());
+    }
+
+    #[test]
+    fn balance_metrics_checkpoint_format() {
+        // Verify BalanceMetrics serializes to valid JSON
+        let metrics = BalanceMetrics {
+            scenario: "test".to_string(),
+            seed: 42,
+            checkpoints: vec![
+                BalanceCheckpoint {
+                    tick: 300,
+                    teams: [
+                        TeamSnapshot { swarm_count: 100, field_hp: 0.0, field_cells: 0, home_hp: 5000, building_count: 1 },
+                        TeamSnapshot { swarm_count: 95, field_hp: 0.0, field_cells: 0, home_hp: 5000, building_count: 1 },
+                        TeamSnapshot::default(),
+                    ],
+                },
+            ],
+        };
+        let json = serde_json::to_string(&metrics);
+        assert!(json.is_ok(), "BalanceMetrics should serialize to JSON");
+        let json = json.unwrap();
+        assert!(json.contains("\"scenario\":\"test\""), "JSON should contain scenario name");
+        assert!(json.contains("\"seed\":42"), "JSON should contain seed");
+        assert!(json.contains("\"tick\":300"), "JSON should contain tick");
     }
 }

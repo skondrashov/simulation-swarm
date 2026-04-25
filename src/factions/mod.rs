@@ -11,6 +11,85 @@ pub(crate) use proof::ProofBehavior;
 pub(crate) use hunger::HungerBehavior;
 pub(crate) use whisper::WhisperBehavior;
 
+/// Detect building positions by clustering fresh same-team particles.
+/// Shared by Hunger and Whisper factions.
+pub(crate) fn detect_buildings_from_particles(
+    particles: &[crate::types::SwarmParticle],
+    owner: u8,
+    fresh_threshold: f32,
+    out: &mut Vec<Vec3>,
+) {
+    out.clear();
+
+    let mut fresh_positions: Vec<Vec3> = Vec::new();
+    for p in particles {
+        if p.owner != owner { continue; }
+        if p.lifetime >= fresh_threshold {
+            fresh_positions.push(p.pos);
+        }
+    }
+
+    // Fall back to all same-team particles if no fresh ones
+    if fresh_positions.is_empty() {
+        for p in particles {
+            if p.owner != owner { continue; }
+            fresh_positions.push(p.pos);
+        }
+    }
+
+    if fresh_positions.is_empty() {
+        return;
+    }
+
+    // Greedy clustering: group positions within 8 units of each other
+    let cluster_radius_sq = 8.0 * 8.0;
+    let mut clusters: Vec<(Vec3, usize)> = Vec::new();
+
+    for &pos in &fresh_positions {
+        let mut merged = false;
+        for (center_sum, count) in clusters.iter_mut() {
+            let center = *center_sum / (*count as f32);
+            if (center - pos).length_squared() < cluster_radius_sq {
+                *center_sum += pos;
+                *count += 1;
+                merged = true;
+                break;
+            }
+        }
+        if !merged {
+            clusters.push((pos, 1));
+        }
+    }
+
+    for (sum, count) in &clusters {
+        if *count >= 3 {
+            let center = *sum / (*count as f32);
+            out.push(Vec3::new(center.x, 0.0, center.z));
+        }
+    }
+
+    // If clustering filtered everything out, use the largest cluster
+    if out.is_empty() && !clusters.is_empty() {
+        let (sum, count) = clusters.iter()
+            .max_by_key(|(_, c)| *c)
+            .unwrap();
+        let center = *sum / (*count as f32);
+        out.push(Vec3::new(center.x, 0.0, center.z));
+    }
+}
+
+/// Find the nearest position from a list to the given point.
+pub(crate) fn nearest_position(positions: &[Vec3], pos: Vec3) -> Option<Vec3> {
+    positions.iter()
+        .min_by(|a, b| {
+            let da = (pos - **a).length_squared();
+            let db = (pos - **b).length_squared();
+            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .copied()
+}
+
+#[allow(dead_code)]
 pub(crate) struct SteerContext<'a> {
     pub pos: Vec3,
     pub vel: Vec3,
@@ -29,6 +108,7 @@ pub(crate) struct SteerResult {
     pub lifetime_penalty: f32,
 }
 
+#[allow(dead_code)]
 pub(crate) trait FactionBehavior {
     fn prepare_tick(&mut self, particles: &[SwarmParticle], buildings: &[(Vec3, bool)], walls: &[WallSlot]);
     fn steer_particle(&mut self, ctx: &SteerContext<'_>, particle_index: usize) -> SteerResult;
@@ -100,6 +180,7 @@ impl FactionBehaviors {
     }
 
     /// Returns Whisper fog density grid: (cell_x, cell_z) at 4-unit resolution → particle count.
+    #[allow(dead_code)]
     pub(crate) fn whisper_fog(&self) -> &HashMap<(i32, i32), u32> {
         match &self.factions[2] {
             FactionSteerer::Whisper(b) => &b.density_grid,

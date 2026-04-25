@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use rand::Rng;
 
 use crate::constants::*;
 use crate::types::{SwarmParticle, WallSlot};
@@ -13,6 +12,7 @@ use super::{FactionBehavior, SteerContext, SteerResult};
 /// thinning at the edges. They never chase enemies; they just *exist* as a field.
 /// Eventually this should be a proper influence field, not particles, but for now
 /// we use the particle system with very different steering.
+#[derive(Default)]
 pub(crate) struct WhisperBehavior {
     /// Friendly building positions, detected each tick (same approach as Hunger).
     friendly_buildings: Vec<Vec3>,
@@ -25,92 +25,13 @@ pub(crate) struct WhisperBehavior {
     tick: u64,
 }
 
-impl Default for WhisperBehavior {
-    fn default() -> Self {
-        Self {
-            friendly_buildings: Vec::new(),
-            particle_lifetimes: Vec::new(),
-            density_grid: HashMap::new(),
-            tick: 0,
-        }
-    }
-}
 
 /// Cell size for the Whisper density grid (coarser than collision grid).
 const WHISPER_DENSITY_CELL: f32 = 4.0;
 
 impl WhisperBehavior {
-    /// Detect building positions by clustering fresh same-team particles.
-    /// Same algorithm as HungerBehavior::detect_buildings, adapted for owner==2.
-    fn detect_buildings(&mut self, particles: &[SwarmParticle]) {
-        self.friendly_buildings.clear();
-
-        let whisper_lifetime = SWARM_LIFETIME * WHISPER_LIFETIME_MULT;
-        let fresh_threshold = whisper_lifetime * 0.9;
-        let mut fresh_positions: Vec<Vec3> = Vec::new();
-
-        for p in particles {
-            if p.owner != 2 { continue; }
-            if p.lifetime >= fresh_threshold {
-                fresh_positions.push(p.pos);
-            }
-        }
-
-        if fresh_positions.is_empty() {
-            for p in particles {
-                if p.owner != 2 { continue; }
-                fresh_positions.push(p.pos);
-            }
-        }
-
-        if fresh_positions.is_empty() {
-            return;
-        }
-
-        let cluster_radius_sq = 8.0 * 8.0;
-        let mut clusters: Vec<(Vec3, usize)> = Vec::new();
-
-        for &pos in &fresh_positions {
-            let mut merged = false;
-            for (center_sum, count) in clusters.iter_mut() {
-                let center = *center_sum / (*count as f32);
-                if (center - pos).length_squared() < cluster_radius_sq {
-                    *center_sum += pos;
-                    *count += 1;
-                    merged = true;
-                    break;
-                }
-            }
-            if !merged {
-                clusters.push((pos, 1));
-            }
-        }
-
-        for (sum, count) in &clusters {
-            if *count >= 3 {
-                let center = *sum / (*count as f32);
-                self.friendly_buildings.push(Vec3::new(center.x, 0.0, center.z));
-            }
-        }
-
-        if self.friendly_buildings.is_empty() && !clusters.is_empty() {
-            let (sum, count) = clusters.iter()
-                .max_by_key(|(_, c)| *c)
-                .unwrap();
-            let center = *sum / (*count as f32);
-            self.friendly_buildings.push(Vec3::new(center.x, 0.0, center.z));
-        }
-    }
-
-    /// Find the nearest friendly building to the given position.
     fn nearest_building(&self, pos: Vec3) -> Option<Vec3> {
-        self.friendly_buildings.iter()
-            .min_by(|a, b| {
-                let da = (pos - **a).length_squared();
-                let db = (pos - **b).length_squared();
-                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .copied()
+        super::nearest_position(&self.friendly_buildings, pos)
     }
 
     /// Build density grid from Whisper (owner==2) particles.
@@ -153,14 +74,12 @@ impl WhisperBehavior {
 
 impl FactionBehavior for WhisperBehavior {
     fn prepare_tick(&mut self, particles: &[SwarmParticle], buildings: &[(Vec3, bool)], _walls: &[WallSlot]) {
-        // Use actual building positions when available, fall back to particle clustering
         if !buildings.is_empty() {
             self.friendly_buildings.clear();
-            for &(pos, _) in buildings {
-                self.friendly_buildings.push(pos);
-            }
+            self.friendly_buildings.extend(buildings.iter().map(|(pos, _)| *pos));
         } else {
-            self.detect_buildings(particles);
+            let whisper_lifetime = SWARM_LIFETIME * WHISPER_LIFETIME_MULT;
+            super::detect_buildings_from_particles(particles, 2, whisper_lifetime * 0.9, &mut self.friendly_buildings);
         }
         self.build_density_grid(particles);
 
@@ -185,15 +104,15 @@ impl FactionBehavior for WhisperBehavior {
             .unwrap_or(whisper_lifetime);
         let age = whisper_lifetime - current_lifetime;
 
-        // --- 1. Gentle random drift ---
-        // Use a simple deterministic hash seeded by tick + particle index for
-        // reproducible-ish randomness without requiring thread_rng each call.
-        let mut rng = rand::thread_rng();
-        let drift = Vec3::new(
-            rng.gen_range(-1.0..1.0),
-            0.0,
-            rng.gen_range(-1.0..1.0),
-        ) * SWARM_NOISE * 0.3;
+        // --- 1. Gentle deterministic drift ---
+        // Hash tick + particle index for reproducible randomness (critical for
+        // lockstep multiplayer — thread_rng would cause desync).
+        let hash_seed = self.tick.wrapping_mul(2654435761).wrapping_add(particle_index as u64);
+        let h1 = hash_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let h2 = h1.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let dx = (h1 >> 33) as f32 / (1u64 << 31) as f32 - 1.0; // [-1, 1)
+        let dz = (h2 >> 33) as f32 / (1u64 << 31) as f32 - 1.0;
+        let drift = Vec3::new(dx, 0.0, dz) * SWARM_NOISE * 0.3;
 
         // --- 2. Home-pull toward nearest friendly building ---
         let home_pull = if let Some(building_pos) = self.nearest_building(ctx.pos) {

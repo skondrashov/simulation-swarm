@@ -1,4 +1,4 @@
-/// Clash Relay Server — STUN + relay fallback
+/// One Googol, A.D. — Relay Server (STUN + relay fallback)
 ///
 /// Flow:
 /// 1. Host creates a room: sends Register { room_code, is_host: true }
@@ -53,7 +53,7 @@ fn main() {
     // Short timeout so we can do cleanup
     socket.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
 
-    println!("Clash relay server listening on port {}", port);
+    println!("One Googol, A.D. relay server listening on port {}", port);
 
     let mut rooms: HashMap<String, Room> = HashMap::new();
     // Reverse lookup: addr -> room_code for relay forwarding

@@ -12,96 +12,19 @@ pub(crate) struct HungerBehavior {
 }
 
 impl HungerBehavior {
-    /// Identify building positions by finding cluster centers of owner==1 particles.
-    /// Fresh particles (high lifetime) are weighted more since they're closest to spawners.
-    fn detect_buildings(&mut self, particles: &[SwarmParticle]) {
-        self.friendly_buildings.clear();
-
-        // Collect positions of Hunger particles that are freshly spawned
-        // (lifetime close to SWARM_LIFETIME). These are nearest to their spawner buildings.
-        let fresh_threshold = SWARM_LIFETIME * 0.8;
-        let mut fresh_positions: Vec<Vec3> = Vec::new();
-
-        for p in particles {
-            if p.owner != 1 { continue; }
-            if p.lifetime >= fresh_threshold {
-                fresh_positions.push(p.pos);
-            }
-        }
-
-        // If no fresh particles, fall back to all Hunger particles
-        if fresh_positions.is_empty() {
-            for p in particles {
-                if p.owner != 1 { continue; }
-                fresh_positions.push(p.pos);
-            }
-        }
-
-        if fresh_positions.is_empty() {
-            return;
-        }
-
-        // Simple greedy clustering: group positions within 8 units of each other
-        let cluster_radius_sq = 8.0 * 8.0;
-        let mut clusters: Vec<(Vec3, usize)> = Vec::new(); // (sum_pos, count)
-
-        for &pos in &fresh_positions {
-            let mut merged = false;
-            for (center_sum, count) in clusters.iter_mut() {
-                let center = *center_sum / (*count as f32);
-                if (center - pos).length_squared() < cluster_radius_sq {
-                    *center_sum += pos;
-                    *count += 1;
-                    merged = true;
-                    break;
-                }
-            }
-            if !merged {
-                clusters.push((pos, 1));
-            }
-        }
-
-        // Store cluster centers as building positions
-        for (sum, count) in &clusters {
-            if *count >= 3 {
-                // Only consider clusters with at least 3 particles (filter noise)
-                let center = *sum / (*count as f32);
-                self.friendly_buildings.push(Vec3::new(center.x, 0.0, center.z));
-            }
-        }
-
-        // If clustering filtered everything out, use the largest cluster regardless
-        if self.friendly_buildings.is_empty() && !clusters.is_empty() {
-            let (sum, count) = clusters.iter()
-                .max_by_key(|(_, c)| *c)
-                .unwrap();
-            let center = *sum / (*count as f32);
-            self.friendly_buildings.push(Vec3::new(center.x, 0.0, center.z));
-        }
-    }
-
-    /// Find the nearest friendly building to the given position.
     fn nearest_building(&self, pos: Vec3) -> Option<Vec3> {
-        self.friendly_buildings.iter()
-            .min_by(|a, b| {
-                let da = (pos - **a).length_squared();
-                let db = (pos - **b).length_squared();
-                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .copied()
+        super::nearest_position(&self.friendly_buildings, pos)
     }
 }
 
 impl FactionBehavior for HungerBehavior {
     fn prepare_tick(&mut self, particles: &[SwarmParticle], buildings: &[(Vec3, bool)], _walls: &[WallSlot]) {
-        // Use actual building positions when available, fall back to particle clustering
         if !buildings.is_empty() {
             self.friendly_buildings.clear();
-            for &(pos, _) in buildings {
-                self.friendly_buildings.push(pos);
-            }
+            self.friendly_buildings.extend(buildings.iter().map(|(pos, _)| *pos));
         } else {
-            self.detect_buildings(particles);
+            let fresh_threshold = SWARM_LIFETIME * 0.8;
+            super::detect_buildings_from_particles(particles, 1, fresh_threshold, &mut self.friendly_buildings);
         }
     }
 
@@ -176,7 +99,7 @@ impl FactionBehavior for HungerBehavior {
             };
 
             // Tangential direction — random chirality per particle
-            let chirality = if _particle_index % 2 == 0 { 1.0_f32 } else { -1.0 };
+            let chirality = if _particle_index.is_multiple_of(2) { 1.0_f32 } else { -1.0 };
             let tangent = Vec3::new(-radial_dir.z * chirality, 0.0, radial_dir.x * chirality);
 
             let new_vel = if dist > orbit_range * 1.5 {
@@ -209,11 +132,23 @@ impl FactionBehavior for HungerBehavior {
             };
         }
 
-        // Fallback: no buildings detected yet, keep current velocity
-        SteerResult {
-            new_vel: ctx.vel,
-            grid_node_update: None,
-            lifetime_penalty: 0.0,
+        // Fallback: no friendly buildings detected — drift toward nearest enemy
+        // so Hunger particles are never static
+        if let Some(target) = ctx.nearest_enemy_target {
+            let to_target = (target - ctx.pos).normalize_or_zero();
+            SteerResult {
+                new_vel: (ctx.vel * 0.8 + to_target * SWARM_SPEED * 0.2).clamp_length_max(SWARM_SPEED),
+                grid_node_update: None,
+                lifetime_penalty: 0.0,
+            }
+        } else {
+            // Truly nothing — spiral outward so we're still moving
+            let tangent = Vec3::new(-ctx.pos.z, 0.0, ctx.pos.x).normalize_or_zero();
+            SteerResult {
+                new_vel: tangent * SWARM_SPEED * 0.5,
+                grid_node_update: None,
+                lifetime_penalty: 0.0,
+            }
         }
     }
 
