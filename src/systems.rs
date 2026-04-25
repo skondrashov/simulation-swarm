@@ -1052,20 +1052,21 @@ pub(crate) fn swarm_collision_system(
             if killer == 1 && dead_owner != 1 {
                 let hunger_flags = net_state.team_combo_flags[1];
                 let has_consumption = hunger_flags & NET_SWARM != 0 && hunger_flags & NET_MINING != 0;
-                if has_consumption && game_rng.range(0.0, 1.0) < CONSUMPTION_SPAWN_CHANCE {
-                    if buf.particles.len() < RENDER_POOL_SIZE {
-                        buf.particles.push(SwarmParticle {
-                            pos: dead_pos,
-                            vel: Vec3::new(game_rng.range(-1.0, 1.0), 0.0, game_rng.range(-1.0, 1.0)).normalize_or_zero() * SWARM_SPEED,
-                            lifetime: SWARM_LIFETIME,
-                            owner: 1,
-                            hp: HUNGER_SWARM_HP,
-                            building_dmg: 1,
-                            is_wall: false,
-                            grid_node: None,
-                            mode: DroneMode::Free,
-                        });
-                    }
+                if has_consumption
+                    && game_rng.range(0.0, 1.0) < CONSUMPTION_SPAWN_CHANCE
+                    && buf.particles.len() < RENDER_POOL_SIZE
+                {
+                    buf.particles.push(SwarmParticle {
+                        pos: dead_pos,
+                        vel: Vec3::new(game_rng.range(-1.0, 1.0), 0.0, game_rng.range(-1.0, 1.0)).normalize_or_zero() * SWARM_SPEED,
+                        lifetime: SWARM_LIFETIME,
+                        owner: 1,
+                        hp: HUNGER_SWARM_HP,
+                        building_dmg: 1,
+                        is_wall: false,
+                        grid_node: None,
+                        mode: DroneMode::Free,
+                    });
                 }
             }
 

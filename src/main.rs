@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(buf.particles.len(), 0, "Both should die on collision");
 
         let flashes = world.resource::<FlashBuffer>();
-        assert!(flashes.particles.len() > 0, "Flash should spawn");
+        assert!(!flashes.particles.is_empty(), "Flash should spawn");
     }
 
     #[test]
@@ -954,10 +954,12 @@ mod tests {
         world.insert_resource(NetworkState::default());
 
         // Pre-fill the field like setup.rs does for a Whisper with NET_SWARM
-        let mut field = WhisperField::default();
-        field.origin = Vec2::new(WHISPER_BASE_POS.0, WHISPER_BASE_POS.2);
+        let mut field = WhisperField {
+            origin: Vec2::new(WHISPER_BASE_POS.0, WHISPER_BASE_POS.2),
+            total_hp: 200.0,
+            ..Default::default()
+        };
         field.cells.insert((0, 0), 200.0);
-        field.total_hp = 200.0;
         world.insert_resource(field);
 
         // Whisper home base with NET_SWARM (enables field pumping)

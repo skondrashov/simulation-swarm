@@ -838,7 +838,7 @@ mod tests {
         let mut rng = GameRng::new(99);
         for _ in 0..1000 {
             let v = rng.range(-5.0, 5.0);
-            assert!(v >= -5.0 && v < 5.0, "range value {} out of bounds", v);
+            assert!((-5.0..5.0).contains(&v), "range value {} out of bounds", v);
         }
     }
 
