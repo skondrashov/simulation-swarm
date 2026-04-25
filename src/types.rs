@@ -9,19 +9,12 @@ use crate::constants::*;
 
 /// What a Proof drone is currently doing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-#[allow(dead_code)]
 pub(crate) enum DroneMode {
     /// Free-flying, seeking a grid node to settle on
     #[default]
     Free,
     /// Settled on a grid node, holding position (forms territory)
     Grid,
-    /// Attacking enemy targets (swarm combat)
-    Combat,
-    /// Mining resources at a resource patch
-    Mining,
-    /// Scouting ahead of the grid frontier
-    Scout,
     /// Assigned to build/hold a wall segment
     Wall,
 }
@@ -96,10 +89,7 @@ impl Default for DebrisBuffer {
 pub(crate) struct GatherParticle {
     pub(crate) pos: Vec3,
     pub(crate) vel: Vec3,
-    #[allow(dead_code)]
     pub(crate) owner: u8,
-    #[allow(dead_code)]
-    pub(crate) hp: i32,
     pub(crate) carrying: bool,
     pub(crate) target: Vec3,
     pub(crate) home: Vec3,
@@ -126,7 +116,6 @@ impl Default for GatherBuffer {
 pub(crate) struct Owner(pub(crate) u8);
 
 #[derive(Component)]
-#[allow(dead_code)]
 pub(crate) struct SwarmSpawner {
     pub(crate) target: Vec3,
     pub(crate) rate: usize,
@@ -144,8 +133,6 @@ pub(crate) struct UnitAttacker {
     pub(crate) damage: i32,
     pub(crate) cooldown: u32,
     pub(crate) timer: u32,
-    #[allow(dead_code)]
-    pub(crate) target: Option<Entity>,
 }
 
 #[derive(Component)]
@@ -203,10 +190,7 @@ pub(crate) struct DebrisRenderEntity {
 }
 
 #[derive(Component)]
-pub(crate) struct BubbleEdgeEntity {
-    #[allow(dead_code)]
-    pub(crate) index: usize,
-}
+pub(crate) struct BubbleEdgeEntity;
 
 #[derive(Component)]
 pub(crate) struct WhisperBeamEntity;
@@ -307,7 +291,6 @@ pub(crate) struct WhisperTendril {
 #[derive(Resource, Clone)]
 pub(crate) struct ProofGridTransform {
     pub origin: Vec2,
-    #[allow(dead_code)]
     pub angle: f32,
     pub cos_a: f32,
     pub sin_a: f32,
@@ -461,8 +444,6 @@ pub(crate) struct HomeBase {
 #[derive(Component)]
 pub(crate) struct NetworkNode {
     pub(crate) network_flags: u8,
-    #[allow(dead_code)]
-    pub(crate) level: u8,
 }
 
 /// Fixed connections set when a node is placed. Each entry is the entity it connects to.
@@ -475,8 +456,6 @@ pub(crate) struct NetworkConnections {
 pub(crate) struct ResourcePatch {
     pub(crate) remaining: f32,
     pub(crate) initial: f32,
-    #[allow(dead_code)]
-    pub(crate) richness: f32,
 }
 
 /// Tags a galaxy visual entity with its resource patch center for scale tracking.
@@ -486,9 +465,6 @@ pub(crate) struct GalaxyVisual {
     pub(crate) base_scale: f32,
 }
 
-#[derive(Component)]
-#[allow(dead_code)]
-pub(crate) struct ResourceTile;
 
 #[derive(Component)]
 pub(crate) struct NetworkBeamRenderEntity {

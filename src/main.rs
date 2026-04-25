@@ -562,7 +562,7 @@ mod tests {
         world.spawn((
             Transform::from_xyz(10.0, 3.5, 0.0),
             Owner(0),
-            NetworkNode { network_flags: NET_SWARM, level: 1 },
+            NetworkNode { network_flags: NET_SWARM },
             Health { current: 800, max: 800 },
             Building,
             NetworkConnections::default(),
@@ -572,7 +572,7 @@ mod tests {
         world.spawn((
             Transform::from_xyz(100.0, 3.5, 0.0),
             Owner(0),
-            NetworkNode { network_flags: NET_MINING, level: 1 },
+            NetworkNode { network_flags: NET_MINING },
             Health { current: 800, max: 800 },
             Building,
             NetworkConnections::default(),
@@ -606,7 +606,7 @@ mod tests {
         world.spawn((
             Transform::from_xyz(10.0, 3.5, 0.0),
             Owner(0),
-            NetworkNode { network_flags: NET_SWARM, level: 1 },
+            NetworkNode { network_flags: NET_SWARM },
             Health { current: 0, max: 800 }, // dead
             Building,
             NetworkConnections::default(),

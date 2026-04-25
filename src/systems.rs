@@ -2050,7 +2050,7 @@ fn attach_role_components(commands: &mut Commands, entity: Entity, flag: u8, ene
     if flag & NET_MILITARY != 0 {
         commands.entity(entity).insert(UnitAttacker {
             range: AUTO_TURRET_RANGE, damage: AUTO_TURRET_DAMAGE,
-            cooldown: AUTO_TURRET_COOLDOWN, timer: 0, target: None,
+            cooldown: AUTO_TURRET_COOLDOWN, timer: 0,
         });
     }
     if flag & NET_FACTORY != 0 {
@@ -2143,7 +2143,7 @@ pub(crate) fn spawn_node(
             Transform::from_translation(pos + Vec3::Y * y_offset).with_scale(scale),
             Building, Owner(owner),
             Health { current: 800, max: 800 },
-            NetworkNode { network_flags: flag, level: 1 },
+            NetworkNode { network_flags: flag },
             NetworkConnections::default(),
         )).id();
 
@@ -2161,7 +2161,7 @@ pub(crate) fn spawn_node(
             Visibility::Visible,
             Building, Owner(owner),
             Health { current: 800, max: 800 },
-            NetworkNode { network_flags: flag, level: 1 },
+            NetworkNode { network_flags: flag },
             NetworkConnections::default(),
         )).id();
 
@@ -2186,7 +2186,7 @@ pub(crate) fn spawn_node(
             Visibility::Visible,
             Building, Owner(owner),
             Health { current: 800, max: 800 },
-            NetworkNode { network_flags: flag, level: 1 },
+            NetworkNode { network_flags: flag },
             NetworkConnections::default(),
             NeedsGridDisplacement,
         )).id();
@@ -2358,7 +2358,7 @@ pub(crate) fn spawn_node(
         transform,
         Building, Owner(owner),
         Health { current: 800, max: 800 },
-        NetworkNode { network_flags: flag, level: 1 },
+        NetworkNode { network_flags: flag },
         NetworkConnections::default(),
     ));
     // Proof buildings displace grid drones
@@ -3230,7 +3230,7 @@ pub(crate) fn factory_system(
                     Owner(owner.0), Health { current: hp, max: hp },
                     UnitAttacker {
                         range, damage, cooldown: STRIKER_COOLDOWN,
-                        timer: 0, target: None,
+                        timer: 0,
                     },
                 )).id();
                 spawn_health_bar(&mut commands, e, &hbar.bg_mesh, &hbar.fill_mesh, &hbar.bg_mat, &hbar.fill_mat, 1.6);
@@ -3343,7 +3343,6 @@ pub(crate) fn gathering_swarm_system(
                 pos: c_pos + offset,
                 vel: to_patch * GATHER_SWARM_SPEED,
                 owner: c_owner.0,
-                hp: 1,
                 carrying: false,
                 target: patch_pos,
                 home: home_pos,

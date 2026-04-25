@@ -382,7 +382,7 @@ pub(crate) fn setup(
         // Resource patch entity (game logic)
         commands.spawn((
             Transform::from_translation(center),
-            ResourcePatch { remaining, initial: remaining, richness },
+            ResourcePatch { remaining, initial: remaining },
         ));
 
         // Large galaxy visual — each gets unique colors
@@ -609,7 +609,7 @@ pub(crate) fn setup(
                     Owner(scenario.player_faction), Health { current: 120, max: 120 },
                     UnitAttacker {
                         range: STRIKER_RANGE, damage: STRIKER_DAMAGE, cooldown: STRIKER_COOLDOWN,
-                        timer: 0, target: None,
+                        timer: 0,
                     },
                 )).id();
                 e
@@ -692,7 +692,7 @@ pub(crate) fn setup(
         Transform::IDENTITY,
         Visibility::Visible,
         bevy::render::view::NoFrustumCulling,
-        BubbleEdgeEntity { index: 0 },
+        BubbleEdgeEntity,
     ));
 
     // --- Flash render pool (bright white/yellow burst) ---

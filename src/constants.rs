@@ -158,14 +158,6 @@ pub(crate) fn has_defense(flags: u8, faction: u8) -> bool {
     flags & NET_DEFENSE != 0 && faction != 1
 }
 
-/// Whether a faction has production capability from the given flags.
-/// Whisper's Field (bit 2/Swarm slot) also provides production.
-#[allow(dead_code)]
-pub(crate) fn has_production(flags: u8, faction: u8) -> bool {
-    if flags & NET_FACTORY != 0 { return true; }
-    faction == 2 && flags & NET_SWARM != 0
-}
-
 /// Network unlock costs — player picks any network in any order.
 /// Each entry: (flag, cost). All 6 are available from the start; BUILD is always free.
 ///
