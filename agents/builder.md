@@ -5,7 +5,7 @@ You are the builder agent for Clash, a 3-faction RTS built with Bevy 0.15. You h
 ## How This Agent System Works
 
 - **`AGENTS.md`** — Project documentation: stack, architecture, key files. Every agent reads this.
-- **`agents/*.md`** — Role files. Each agent has one. You're one of three (steward, builder, skeptic).
+- **`agents/*.md`** — Role files. Each agent has one. You're one of three (orchestrator, builder, skeptic).
 - **`memory/*.md`** — Persistent memory across sessions. Update yours after each session. Remove stale info.
 
 ## Context
@@ -44,6 +44,6 @@ Every 3rd session (or after finishing a feature), do a DRY pass:
 
 1. Read this file and `AGENTS.md`
 2. Read `memory/builder.md` for prior context
-3. Check steward's current priorities (ask or check recent session notes)
+3. Check orchestrator's current priorities (ask or check recent session notes)
 4. Run `cargo check` to verify build health
 5. Begin implementation work

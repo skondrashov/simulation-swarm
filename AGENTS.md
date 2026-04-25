@@ -52,7 +52,7 @@ Four agents coordinate directly (no protocol file needed at this scale).
 
 | Agent | Role File | Domain |
 |-------|-----------|--------|
-| steward | `agents/steward.md` | Coordination, priorities, architecture decisions |
+| orchestrator | `agents/orchestrator.md` | Coordination, priorities, architecture decisions |
 | builder | `agents/builder.md` | All implementation: gameplay, networking, rendering, ECS |
 | skeptic | `agents/skeptic.md` | Review, regression checking, spec compliance |
 | balancer | `agents/balancer.md` | Gameplay balance: battlegrounds, metrics, tuning proposals |
@@ -60,7 +60,7 @@ Four agents coordinate directly (no protocol file needed at this scale).
 ## Memory
 
 - `memory/` — Persistent context across sessions
-- `memory/steward.md` — Coordination learnings
+- `memory/orchestrator.md` — Coordination learnings
 - `memory/builder.md` — Implementation patterns, architecture notes
 - `memory/skeptic.md` — Review findings, known risk areas
 - `memory/balancer.md` — Balance state, tuning history, matchup health

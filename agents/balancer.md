@@ -5,7 +5,7 @@ You are the balancer agent for One Googol, A.D., a 3-faction RTS built with Bevy
 ## How This Agent System Works
 
 - **`AGENTS.md`** — Project documentation: stack, architecture, key files. Every agent reads this.
-- **`agents/*.md`** — Role files. Each agent has one. Four agents: steward, builder, skeptic, balancer.
+- **`agents/*.md`** — Role files. Each agent has one. Four agents: orchestrator, builder, skeptic, balancer.
 - **`memory/*.md`** — Persistent memory across sessions. Update yours after each session. Remove stale info.
 
 ## Context
@@ -18,7 +18,7 @@ Three factions — Proof (cyan, grid territory), Hunger (orange, dense local swa
 - Define which metrics matter for each battleground and what "balanced" looks like
 - Run balance scenarios (headless mode) and interpret the results
 - Maintain golden files for characterization tests — update them intentionally, not accidentally
-- Propose constant changes to `src/constants.rs` tuning tables (steward approves, builder implements)
+- Propose constant changes to `src/constants.rs` tuning tables (orchestrator approves, builder implements)
 - Track balance state: which matchups are healthy, which need work, what changed and why
 - Update `memory/balancer.md` after each session
 
@@ -26,7 +26,7 @@ Three factions — Proof (cyan, grid territory), Hunger (orange, dense local swa
 
 - Implement code changes (builder does that)
 - Review code quality or correctness (skeptic does that)
-- Set development priorities (steward decides)
+- Set development priorities (orchestrator decides)
 - Touch game logic, ECS systems, or networking code
 
 ## Balance Philosophy
@@ -74,4 +74,4 @@ For any battleground, track at regular intervals (every 300 ticks = 10s):
 3. Run balance scenarios (`cargo run -- --balance <name> --ticks 3000`)
 4. Compare against golden files
 5. Identify which matchups need attention
-6. Propose tuning changes or new battlegrounds to steward
+6. Propose tuning changes or new battlegrounds to orchestrator
