@@ -2041,6 +2041,23 @@ pub(crate) fn command_input_system(
     }
 }
 
+/// Attach flag-driven role components (SwarmSpawner, UnitAttacker, FactoryTimer)
+/// shared by all faction visuals in `spawn_node`.
+fn attach_role_components(commands: &mut Commands, entity: Entity, flag: u8, enemy_pos: Vec3) {
+    if flag & NET_SWARM != 0 {
+        commands.entity(entity).insert(SwarmSpawner { target: enemy_pos, rate: NODE_SWARM_RATE });
+    }
+    if flag & NET_MILITARY != 0 {
+        commands.entity(entity).insert(UnitAttacker {
+            range: AUTO_TURRET_RANGE, damage: AUTO_TURRET_DAMAGE,
+            cooldown: AUTO_TURRET_COOLDOWN, timer: 0, target: None,
+        });
+    }
+    if flag & NET_FACTORY != 0 {
+        commands.entity(entity).insert(FactoryTimer { timer: FACTORY_COOLDOWN_TICKS / 2, spawn_count: 0 });
+    }
+}
+
 pub(crate) fn spawn_node(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -2130,19 +2147,7 @@ pub(crate) fn spawn_node(
             NetworkConnections::default(),
         )).id();
 
-        // Role-specific components
-        if flag & NET_SWARM != 0 {
-            commands.entity(entity).insert(SwarmSpawner { target: enemy_pos, rate: NODE_SWARM_RATE });
-        }
-        if flag & NET_MILITARY != 0 {
-            commands.entity(entity).insert(UnitAttacker {
-                range: AUTO_TURRET_RANGE, damage: AUTO_TURRET_DAMAGE,
-                cooldown: AUTO_TURRET_COOLDOWN, timer: 0, target: None,
-            });
-        }
-        if flag & NET_FACTORY != 0 {
-            commands.entity(entity).insert(FactoryTimer { timer: FACTORY_COOLDOWN_TICKS / 2, spawn_count: 0 });
-        }
+        attach_role_components(commands, entity, flag, enemy_pos);
         spawn_health_bar(commands, entity, &hbar.bg_mesh, &hbar.fill_mesh, &hbar.bg_mat, &hbar.fill_mat, 2.0);
         return entity;
     }
@@ -2168,18 +2173,7 @@ pub(crate) fn spawn_node(
 
         spawn_hunger_bulge(commands, meshes, &mat, entity, seed, 1.8, 10);
 
-        if flag & NET_SWARM != 0 {
-            commands.entity(entity).insert(SwarmSpawner { target: enemy_pos, rate: NODE_SWARM_RATE });
-        }
-        if flag & NET_MILITARY != 0 {
-            commands.entity(entity).insert(UnitAttacker {
-                range: AUTO_TURRET_RANGE, damage: AUTO_TURRET_DAMAGE,
-                cooldown: AUTO_TURRET_COOLDOWN, timer: 0, target: None,
-            });
-        }
-        if flag & NET_FACTORY != 0 {
-            commands.entity(entity).insert(FactoryTimer { timer: FACTORY_COOLDOWN_TICKS / 2, spawn_count: 0 });
-        }
+        attach_role_components(commands, entity, flag, enemy_pos);
         spawn_health_bar(commands, entity, &hbar.bg_mesh, &hbar.fill_mesh, &hbar.bg_mat, &hbar.fill_mat, 2.0);
         return entity;
     }
@@ -2330,9 +2324,7 @@ pub(crate) fn spawn_node(
             commands.entity(entity).add_children(&[child]);
         }
 
-        if flag & NET_SWARM != 0 {
-            commands.entity(entity).insert(SwarmSpawner { target: enemy_pos, rate: NODE_SWARM_RATE });
-        }
+        attach_role_components(commands, entity, flag, enemy_pos);
         spawn_health_bar(commands, entity, &hbar.bg_mesh, &hbar.fill_mesh, &hbar.bg_mat, &hbar.fill_mat, 2.0);
         return entity;
     }
@@ -2375,19 +2367,7 @@ pub(crate) fn spawn_node(
     }
     let entity = entity_cmds.id();
 
-    // Add role-specific components
-    if flag & NET_SWARM != 0 {
-        commands.entity(entity).insert(SwarmSpawner { target: enemy_pos, rate: NODE_SWARM_RATE });
-    }
-    if flag & NET_MILITARY != 0 {
-        commands.entity(entity).insert(UnitAttacker {
-            range: AUTO_TURRET_RANGE, damage: AUTO_TURRET_DAMAGE,
-            cooldown: AUTO_TURRET_COOLDOWN, timer: 0, target: None,
-        });
-    }
-    if flag & NET_FACTORY != 0 {
-        commands.entity(entity).insert(FactoryTimer { timer: FACTORY_COOLDOWN_TICKS / 2, spawn_count: 0 });
-    }
+    attach_role_components(commands, entity, flag, enemy_pos);
 
     spawn_health_bar(commands, entity, &hbar.bg_mesh, &hbar.fill_mesh, &hbar.bg_mat, &hbar.fill_mat, 2.0);
 
