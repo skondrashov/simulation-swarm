@@ -11,7 +11,8 @@ pub(crate) const SWARM_SPEED: f32 = 6.0;
 pub(crate) const SWARM_LIFETIME: f32 = 25.0;
 pub(crate) const SWARM_NOISE: f32 = 2.0;
 pub(crate) const SPAWNS_PER_TICK: usize = 1; // ~30/sec per spawner at 30Hz
-pub(crate) const RENDER_POOL_SIZE: usize = 30_000;
+// Whisper has no individual particles (rendered as a field), so the pool is split 50/50 between Proof and Hunger.
+pub(crate) const RENDER_POOL_SIZE: usize = 20_000;
 pub(crate) const COLLISION_RADIUS: f32 = 0.6;
 pub(crate) const COLLISION_CELL: f32 = 1.2; // spatial grid cell size (>= 2*radius)
 pub(crate) const SWARM_AGGRO_RANGE: f32 = 12.0; // swarm particles steer toward enemies within this range

@@ -1537,7 +1537,7 @@ pub(crate) fn sync_render_pool(
     mut render_entities: Query<(&SwarmRenderEntity, &mut Transform, &mut Visibility)>,
 ) {
     let t = time.elapsed_secs();
-    let third_pool = RENDER_POOL_SIZE / 3;
+    let half_pool = RENDER_POOL_SIZE / 2;
 
     // Store position + grid_node for Proof rotation
     let mut p0_data: Vec<(Vec3, Option<(i32, i32)>)> = Vec::new();
@@ -1551,21 +1551,17 @@ pub(crate) fn sync_render_pool(
         }
     }
 
-
-
     for (sre, mut transform, mut vis) in render_entities.iter_mut() {
-        if sre.index < third_pool {
+        if sre.index < half_pool {
             // Proof particles (owner 0)
             let local = sre.index;
             if local < p0_data.len() {
                 let (pos, grid_node) = p0_data[local];
                 transform.translation = pos;
                 if grid_node.is_some() {
-                    // Grid-settled: slower rotation, smaller, fainter presence
                     transform.rotation = Quat::from_rotation_y(t * 0.3 + pos.x + pos.z);
                     transform.scale = Vec3::splat(0.5);
                 } else {
-                    // Free-flying: full size
                     transform.rotation = Quat::IDENTITY;
                     transform.scale = Vec3::ONE;
                 }
@@ -1574,9 +1570,9 @@ pub(crate) fn sync_render_pool(
                 *vis = Visibility::Hidden;
                 transform.translation.y = -100.0;
             }
-        } else if sre.index < third_pool * 2 {
+        } else {
             // Hunger particles (owner 1)
-            let local = sre.index - third_pool;
+            let local = sre.index - half_pool;
             if local < p1_positions.len() {
                 transform.translation = p1_positions[local];
                 transform.rotation = Quat::IDENTITY;
@@ -1586,10 +1582,6 @@ pub(crate) fn sync_render_pool(
                 *vis = Visibility::Hidden;
                 transform.translation.y = -100.0;
             }
-        } else {
-            // Whisper: no individual particle rendering — bubble shader handles visuals
-            *vis = Visibility::Hidden;
-            transform.translation.y = -100.0;
         }
     }
 }

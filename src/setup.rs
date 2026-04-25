@@ -637,24 +637,15 @@ pub(crate) fn setup(
     // Team 1 (Hunger): spheres, orange-green
     let hunger_particle_mesh = meshes.add(Mesh::from(bevy::math::primitives::Sphere::new(0.1)));
     let hunger_particle_mat = materials.add(emissive(0.8, 0.5, 0.1, 15.0));
-    // Team 2 (Whisper): fog blobs only (bubble edge is separate pool with custom shader)
-    let whisper_fog_mesh = meshes.add(Mesh::from(bevy::math::primitives::Sphere::new(0.5)));
-    let whisper_fog_mat = materials.add(StandardMaterial {
-        base_color: Color::linear_rgba(0.3, 0.12, 0.5, 0.15),
-        emissive: LinearRgba::new(0.6, 0.25, 1.0, 1.0) * 15.0,
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        ..default()
-    });
 
-    let third_swarm = RENDER_POOL_SIZE / 3;
+    // Pool is split 50/50: Proof particles in [0, half), Hunger in [half, RENDER_POOL_SIZE).
+    // Whisper has no individual particles — the bubble shader handles its visuals.
+    let half_swarm = RENDER_POOL_SIZE / 2;
     for i in 0..RENDER_POOL_SIZE {
-        let (mesh, mat) = if i < third_swarm {
+        let (mesh, mat) = if i < half_swarm {
             (proof_particle_mesh.clone(), proof_particle_mat.clone())
-        } else if i < third_swarm * 2 {
-            (hunger_particle_mesh.clone(), hunger_particle_mat.clone())
         } else {
-            (whisper_fog_mesh.clone(), whisper_fog_mat.clone())
+            (hunger_particle_mesh.clone(), hunger_particle_mat.clone())
         };
 
         commands.spawn((
