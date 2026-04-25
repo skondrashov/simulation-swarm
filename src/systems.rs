@@ -5746,8 +5746,7 @@ pub(crate) fn selection_ring_system(
     mut commands: Commands,
     selected_query: Query<(&GlobalTransform, Has<Building>), With<Selected>>,
     ring_query: Query<Entity, With<SelectionRing>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    ring_assets: Res<SelectionRingAssets>,
 ) {
     // Despawn old rings
     for ring_entity in ring_query.iter() {
@@ -5759,20 +5758,12 @@ pub(crate) fn selection_ring_system(
         let pos = global_transform.translation();
         let radius = if is_building { 4.0 } else { 2.0 };
 
-        let ring_mesh = meshes.add(Mesh::from(bevy::math::primitives::Torus::new(radius * 0.85, radius)));
-        let ring_mat = materials.add(StandardMaterial {
-            base_color: Color::linear_rgba(0.0, 1.0, 0.3, 0.35),
-            emissive: LinearRgba::new(0.0, 1.0, 0.3, 1.0) * 8.0,
-            alpha_mode: AlphaMode::Blend,
-            unlit: true,
-            ..default()
-        });
-
         commands.spawn((
-            Mesh3d(ring_mesh),
-            MeshMaterial3d(ring_mat),
+            Mesh3d(ring_assets.mesh.clone()),
+            MeshMaterial3d(ring_assets.material.clone()),
             Transform::from_xyz(pos.x, 0.05, pos.z)
-                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::splat(radius)),
             SelectionRing,
         ));
     }

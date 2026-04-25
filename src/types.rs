@@ -753,6 +753,28 @@ pub(crate) struct WhisperOverlayMarker;
 #[derive(Component)]
 pub(crate) struct SelectionRing;
 
+#[derive(Resource)]
+pub(crate) struct SelectionRingAssets {
+    pub(crate) mesh: Handle<Mesh>,
+    pub(crate) material: Handle<StandardMaterial>,
+}
+
+impl FromWorld for SelectionRingAssets {
+    fn from_world(world: &mut World) -> Self {
+        let mesh = world.resource_mut::<Assets<Mesh>>()
+            .add(Mesh::from(bevy::math::primitives::Torus::new(0.85, 1.0)));
+        let material = world.resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial {
+                base_color: Color::linear_rgba(0.0, 1.0, 0.3, 0.35),
+                emissive: LinearRgba::new(0.0, 1.0, 0.3, 1.0) * 8.0,
+                alpha_mode: AlphaMode::Blend,
+                unlit: true,
+                ..default()
+            });
+        Self { mesh, material }
+    }
+}
+
 #[derive(Resource, Default)]
 pub(crate) struct ResourceTracker {
     pub(crate) last_resources: [f32; 3], // per team

@@ -137,6 +137,7 @@ fn main() {
         .insert_resource(net::GameRng::default())
         .insert_resource(net::LobbyState::default())
         .insert_resource(BalanceMetrics::default())
+        .init_resource::<SelectionRingAssets>()
         .insert_resource(CameraController {
             pos: Vec3::ZERO,
             target_pos: Vec3::ZERO,
