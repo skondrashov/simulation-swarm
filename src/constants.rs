@@ -11,7 +11,6 @@ pub(crate) const SWARM_SPEED: f32 = 6.0;
 pub(crate) const SWARM_LIFETIME: f32 = 25.0;
 pub(crate) const SWARM_NOISE: f32 = 2.0;
 pub(crate) const SPAWNS_PER_TICK: usize = 1; // ~30/sec per spawner at 30Hz
-// (SWARM_CAP_PER_BUILDING removed — now using per-faction tables PROOF_SWARM_CAP / HUNGER_SWARM_CAP)
 pub(crate) const RENDER_POOL_SIZE: usize = 30_000;
 pub(crate) const COLLISION_RADIUS: f32 = 0.6;
 pub(crate) const COLLISION_CELL: f32 = 1.2; // spatial grid cell size (>= 2*radius)
@@ -88,12 +87,6 @@ pub(crate) fn whisper_node_style(flag: u8) -> (LinearRgba, LinearRgba, f32, f32)
         NET_MILITARY => (LinearRgba::new(0.2, 0.15, 0.5, 1.0), LinearRgba::new(0.4, 0.3, 0.9, 1.0), 1.0, 0.5), // Gaze: gentle breathe
         _            => (LinearRgba::new(0.3, 0.1, 0.5, 1.0), LinearRgba::new(0.6, 0.3, 0.9, 1.0), 0.0, 0.0),
     }
-}
-
-/// Legacy color-only accessor for backward compat
-pub(crate) fn whisper_node_color(flag: u8) -> (LinearRgba, LinearRgba) {
-    let (base, edge, _, _) = whisper_node_style(flag);
-    (base, edge)
 }
 
 // Standard base positions

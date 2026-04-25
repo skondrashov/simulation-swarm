@@ -162,7 +162,6 @@ impl FactionBehavior for HungerBehavior {
 
     fn apply_repulsion(&self) -> bool {
         // Enable inter-particle repulsion so the cloud spreads evenly
-        // (repulsion is handled by swarm_simulate_system in systems.rs)
         true
     }
 }

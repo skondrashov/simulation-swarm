@@ -190,7 +190,7 @@ pub(crate) fn setup(
     let (pr, pg, pb_c) = faction_color(scenario.player_faction);
     let pb = if scenario.player_faction == 2 {
         // Whisper: tendril descending from above
-        let (base_col, edge_col) = whisper_node_color(NET_BUILD);
+        let (base_col, edge_col, _, _) = whisper_node_style(NET_BUILD);
         let bubble_mat = bubble_materials.add(crate::bubble::BubbleMaterial {
             time: 0.0, tint_strength: 0.15, ripple_pattern: 5.0, ripple_strength: 0.8, base_color: base_col, edge_color: edge_col,
         });
@@ -315,7 +315,7 @@ pub(crate) fn setup(
     for enemy in &scenario.enemies {
         let eb_entity = if enemy.faction == 2 {
             // Whisper enemy: bubble shader
-            let (base_col, edge_col) = whisper_node_color(NET_BUILD);
+            let (base_col, edge_col, _, _) = whisper_node_style(NET_BUILD);
             let bmat = bubble_materials.add(crate::bubble::BubbleMaterial {
                 time: 0.0, tint_strength: 0.15, ripple_pattern: 5.0, ripple_strength: 0.8, base_color: base_col, edge_color: edge_col,
             });
@@ -661,9 +661,6 @@ pub(crate) fn setup(
             Transform::from_translation(Vec3::new(x, 0.0, z)),
         ));
     }
-
-    // --- Units disabled for swarm-only testing ---
-    // (spawner, sweeper, striker, line sweeper units commented out)
 
     // Beam material for attack visuals (resource still needed by systems)
     let beam_mesh_handle = meshes.add(Mesh::from(bevy::math::primitives::Cuboid::new(0.06, 0.06, 1.0)));

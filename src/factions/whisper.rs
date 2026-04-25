@@ -10,8 +10,6 @@ use super::{FactionBehavior, SteerContext, SteerResult};
 ///
 /// Particles behave like expanding gas — slow, persistent, dense near buildings,
 /// thinning at the edges. They never chase enemies; they just *exist* as a field.
-/// Eventually this should be a proper influence field, not particles, but for now
-/// we use the particle system with very different steering.
 #[derive(Default)]
 pub(crate) struct WhisperBehavior {
     /// Friendly building positions, detected each tick (same approach as Hunger).

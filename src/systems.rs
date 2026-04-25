@@ -8,17 +8,13 @@ use std::f32::consts::PI;
 use crate::constants::*;
 use crate::net::{GameRng, GameCommand, InputBuffer, NetRole};
 use crate::types::*;
-use crate::factions::{FactionBehavior, FactionBehaviors, SteerContext};
+use crate::factions::{FactionBehavior, FactionBehaviors, SteerContext, SteerResult};
 use crate::scenarios::all_scenarios;
 use crate::setup::spawn_health_bar;
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Utility functions
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-pub(crate) fn net_flag_name(flag: u8, faction: u8) -> &'static str {
-    net_name(flag, faction)
-}
 
 pub(crate) fn ray_ground_intersect(
     camera_transform: &Transform,
@@ -781,9 +777,6 @@ pub(crate) fn swarm_simulate_system(
         }
     }
 }
-
-// Need to use SteerResult here since it's referenced locally
-use crate::factions::SteerResult;
 
 pub(crate) fn swarm_collision_system(
     mut buf: ResMut<SwarmBuffer>,
@@ -2769,7 +2762,7 @@ pub(crate) fn selection_info_system(
             .unwrap_or(0);
         let mut lines = String::from("UNLOCK NETWORK\n");
         for (i, &(flag, cost)) in unlocks.iter().enumerate() {
-            let name = net_flag_name(flag, faction);
+            let name = net_name(flag, faction);
             if unlocked & flag != 0 {
                 lines += &format!("\n  [{}] {} (unlocked)", i + 1, name);
             } else {
@@ -2791,7 +2784,7 @@ pub(crate) fn selection_info_system(
         let mut lines = format!("BUILD NODE — Cost: {:.0}\n", NODE_COST);
         let flags = [NET_BUILD, NET_RESEARCH, NET_SWARM, NET_MINING, NET_MILITARY, NET_DEFENSE, NET_FACTORY];
         for (i, &flag) in flags.iter().enumerate() {
-            let name = net_flag_name(flag, faction);
+            let name = net_name(flag, faction);
             if unlocked & flag != 0 {
                 let marker = if build_mode.selected_flag == flag { " <" } else { "" };
                 lines += &format!("\n  [{}] {}{}", i + 1, name, marker);
@@ -2818,7 +2811,7 @@ pub(crate) fn selection_info_system(
 
     // Network node or home base with stats
     if let Some(c) = network_node {
-        let name = net_flag_name(c.network_flags, owner.0);
+        let name = net_name(c.network_flags, owner.0);
         let mut info = format!("[{}] {} Node\nHP: {}/{}", team_name, name, health.current, health.max);
 
         // Swarm/Drone/Hive output
@@ -2900,7 +2893,7 @@ pub(crate) fn selection_info_system(
         let mut unlocked_names: Vec<&str> = Vec::new();
         for &(flag, _) in unlocks {
             if home.unlocked_networks & flag != 0 {
-                unlocked_names.push(net_flag_name(flag, owner.0));
+                unlocked_names.push(net_name(flag, owner.0));
             }
         }
         if !unlocked_names.is_empty() {
@@ -3440,8 +3433,8 @@ pub(crate) fn sync_whisper_beams(
     for &(a, b, owner, flags_a, flags_b) in &net_state.beam_pairs {
         if owner != 2 { continue; }
 
-        let (base_a, edge_a) = whisper_node_color(flags_a);
-        let (base_b, edge_b) = whisper_node_color(flags_b);
+        let (base_a, edge_a, _, _) = whisper_node_style(flags_a);
+        let (base_b, edge_b, _, _) = whisper_node_style(flags_b);
         // Blend: average the two endpoint colors
         let base_col = LinearRgba::new(
             (base_a.red + base_b.red) * 0.5,
