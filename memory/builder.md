@@ -1,5 +1,42 @@
 # Builder Memory
 
+## Hygiene Pass 2026-04-18
+
+Skeptic delivered a code-hygiene review; steward approved full scope. Executed across 9 commits:
+
+- 42bbee4 chore: trivial cleanup — drop legacy wrappers, stale comments
+- f302a23 chore: fix clippy warnings
+- f73173c fix: cache selection-ring assets to stop per-frame allocation
+- 4132c4d refactor: dedupe Proof grid math (ProofBehavior reads ProofGridTransform)
+- fff9789 refactor: dedupe home base spawn and proof grid angle computation
+- 28c19d5 refactor: extract attach_role_components from spawn_node
+- 6417265 chore: prune dead_code allows and unused enum variants
+- 263c763 refactor: redistribute render pool away from unused Whisper third
+- 2cd847e refactor: split systems.rs into src/systems/ submodules (partial)
+
+### Surprises / judgment calls
+- DroneMode::Wall is genuinely used by swarm_wall_system; only Combat/Mining/Scout were dead. Plan said all four were unused.
+- GatherParticle.owner is read in gathering_swarm_system (filter for max_per_team). Plan said it was unused; only `.hp` was actually unused.
+- SwarmSpawner had a struct-level allow(dead_code) but both fields are used.
+- whisper_node_color was deleted; existing call sites had to destructure 4-tuple from whisper_node_style.
+
+### Punted from Batch 4c
+The plan asked to also move per-faction visual code (Whisper/Hunger/Proof spawn_node branches) into faction modules via a `spawn_building_visuals` method on FactionBehaviors. Did NOT do this — extracted only `attach_role_components` (the role-attach helper). Batch 7's split would naturally relocate this code so the pure-DRY win is small.
+
+### Punted from Batch 7
+The full systems.rs split was reduced from 13 submodules to 4. Extracted: balance, cleanup, headless, rendering (leaf-style). Reduced mod.rs from ~6000 → ~5300 lines. Remaining work (well-bounded if/when picked up):
+- input.rs: camera_input/update, swarm_control_input, player_switch, command_input, mobile_unit
+- hud.rs: update_hud, build_menu_system, selection_info, selection_ring, game_result + display, field_tuner, health_bar
+- swarm.rs: swarm_spawn/simulate/collision/gather_collision/wall + swarm_cap_for/swarm_rate_for
+- combat.rs: clearer_attack, unit_combat, line_sweeper, beam_cleanup, proof_defense_grid, whisper_rage, death
+- network.rs: auto_connect_nodes, network_connectivity, mining, track_resources, research, factory, defense_aura, gathering_swarm
+- building.rs: spawn_node + attach_role_components, build_system/preview/menu, construction_progress, spawn_poly_wireframe
+- ai.rs: ai_opponent_system
+- faction_visuals.rs: proof_grid_*, hunger_cloud_overlay, whisper_field/fog/tendril/rift, assembly_face, galaxy_depletion, hunger_pulse, hunger_bulge, generate_uv_sphere, generate_whisper_tendril, spawn_hunger_bulge
+- util.rs: ray_ground_intersect, angle_diff, bfs_grid_path
+
+The clean approach for the next pass: per-submodule, copy code into new file, add `mod`/`pub(crate) use` to mod.rs, run `cargo check`, delete from mod.rs, re-check, commit. The two extractions of leaf modules above (rendering, balance, headless, cleanup) confirm this approach works without surprises — the only sharp edge was an orphan doc comment after deletion.
+
 ## Main Menu System (added 2026-04-05)
 
 - **Architecture**: `src/menu.rs` replaced by `src/menu/` module (8 files, 1070 lines total)

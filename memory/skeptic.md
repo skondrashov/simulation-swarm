@@ -2,43 +2,55 @@
 
 ## Known Risk Areas
 
-- `systems.rs` (now ~5,765 lines) — largest file by far, high regression risk on changes
+- `systems.rs` (now ~6,004 lines, +240 since last review) — largest file by far. Highest regression risk.
 - Multiplayer sync — any new game state needs corresponding network serialization
-- Particle pool limits — 30K swarm (was 20K), 1K debris, 500 gather (was 4K), 800 flash (was 2K). Spec still says 20K/1K/4K.
+- Particle pool limits — 30K swarm, 1K debris, 500 gather, 800 flash. Spec still says 20K/1K/4K.
 - Faction symmetry — gameplay changes must apply equally across Proof, Hunger, Whisper
-- **Lockstep determinism** — game_rng must only be advanced from FixedUpdate, never Update. HashMap iteration must be sorted. f32 accumulation order matters for deltas.
-- Construction animation pipeline — Update-loop systems must NOT mutate game state or spawn game-relevant entities (only visuals)
+- **Lockstep determinism** — `game_rng` must only advance from FixedUpdate. HashMap iteration must be sorted. f32 accumulation order matters.
+- Construction animation pipeline — now in FixedUpdate (fixed since 2026-04-05). Update-loop visual systems must NOT touch lockstep state.
+- Whisper third of render pool (10K slots) is permanently hidden — Whisper no longer uses particles.
 
-## Past Findings
+## Status of Prior Findings (2026-04-05)
 
-### 2026-04-05 — First full review after agent split
-Reviewed ~5,300 insertions / ~1,500 deletions spanning 20 files plus 6 new source files (bubble, galaxy, hunger_mat, polyhedra, proof_edge, space_bg). systems.rs grew from ~3,200 → 5,765 lines.
+### Resolved
+1. ✓ **Construction animation in FixedUpdate** — `construction_progress_system` and `proof_grid_displacement_system` now scheduled in FixedUpdate (main.rs:188-194).
+2. ✓ **Proof defense grid damage zero** — fixed via `tick_counter` Local + interval gating (systems.rs:4525-4533).
+3. ✓ **Whisper field diffuse non-determinism** — keys now sorted before iterating (systems.rs:5550-5581). Total_hp also sums in sorted order.
+4. ✓ **Proof grid pulse / displacement RNG** — pulse system now uses `thread_rng` (visual-only, documented at systems.rs:4794-4801). Displacement moved to FixedUpdate so `game_rng` is safe there.
 
-**Build status:** cargo check clean (13s). cargo clippy: 3 warnings (all style: collapsible_if in systems.rs:1057, manual_range_contains in net.rs:840, len_zero in main.rs:415). No errors.
+### Still Outstanding
+- Whisper render pool third (10K) permanently wasted (sync_render_pool, systems.rs:1598-1602).
+- `f32::MAX` lifetime on Proof particles — by design.
+- Net message format breaking — by design, mitigated by GAME_VERSION.
+- `has_defense` returns false for Hunger — intentional asymmetry.
+- Spec drift — SPEC.md still describes old pool sizes and fewer source files.
+- `setup.rs` still uses `rand::thread_rng()` for galaxy visuals — visual-only, safe.
 
-**Critical findings:**
-1. **Construction animation mutates game state in Update loop** (`systems.rs:3801 construction_animation_system`). Spawns NetworkNode entities via `spawn_node` at lines 4081 and 4105, mutates SwarmBuffer (displacing Proof drones), and advances `game_rng` at line 3984. Driven by `time.delta_secs()` (variable framerate). Breaks lockstep multiplayer: two clients will finish construction at different sim ticks, spawn buildings at different times, and desync their game_rng states. Fix: move construction progression to FixedUpdate, drive by fixed dt.
-2. **Proof grid pulse system mutates `game_rng` in Update loop** (`systems.rs:4771 proof_grid_lines_system`). Calls `game_rng.range(0.0, 3.0)` at line 4840 and `game_rng.next_f32()` at line 4854. Same desync risk as above. Fix: use a separate visual-only RNG or move to FixedUpdate, or replace with time-based hashes.
-3. **Proof grid displacement system mutates `game_rng` in Update loop** (`systems.rs:4737 proof_grid_displacement_system`). Line 4758 calls `game_rng.range(0.0, TAU)`. Same risk.
-4. **Proof defense grid damage is always zero** (`systems.rs:4515`). `(DEFENSE_GRID_DPS * dt) as i32` where DPS=2.0 dt=0.033 → 0.066 → casts to 0. The Proof Defense combo mechanic is silently disabled.
+## Active Findings (2026-04-18 code-hygiene pass)
 
-**Warning findings:**
-1. **Whisper field diffuse step is non-deterministic** (`systems.rs:5515 whisper_field_system`). Iterates `field.cells.iter()` in HashMap (non-deterministic) order, accumulating f32 += / -= into `deltas`. f32 addition is not associative, so lockstep clients will compute different field values when a Whisper player is in-game. Fix: sort keys before iteration (same pattern used at systems.rs:901 for collision).
-2. **Proof swarm cap can exceed render pool third** — `PROOF_SWARM_CAP[8]=8000` with linear extrapolation beyond, while sync_render_pool allocates `RENDER_POOL_SIZE/3 = 10000` slots per team. At ~12+ Proof swarm nodes the cap (12,000) exceeds the slot budget; excess drones simulate correctly but render as hidden. Cosmetic at current tuning.
-3. **Whisper's third of the render pool (10,000 slots) is permanently wasted** — Whisper no longer uses particles, so `sync_render_pool` sets all 10K of its Whisper slot entries to Hidden. Consider reducing RENDER_POOL_SIZE or splitting 50/50 for Proof/Hunger.
-4. **Proof swarm particles have `f32::MAX` lifetime** (systems.rs:359) — never expire. Combined with the cap table this is intentional (grid territory) but means any temporary cap spike persists until killed; no natural attrition to drop back below cap.
-5. **Net message format change is breaking** (`net.rs:137-141`). `NetMessage::Hello { seed, scenario_index }` → `Hello` (no fields); `Welcome { your_team }` → `Welcome { your_team, scenario_index, seed }`. Any mixed-version hosts/clients will fail bincode deserialization. Mitigated by `GAME_VERSION` check in Register, but only if both sides are actually version-gated; the check compares strings so a skew still fails gracefully (mismatch → no match).
-6. **`GameCommand::PlaceColossus` → `PlaceNode` + `UnlockNetwork` now takes `flag` param** — also breaking for any in-flight replay saves or older peers.
-7. **Only one scenario remains** (`scenarios.rs`). All named matchups (proof_sandbox, rush, combo_lab, etc.) deleted; only `sandbox()` survives. Menu-driven scenario selection now always picks the same map. Significant regression in testing surface.
-8. **Defense aura asymmetry** — `has_defense(flags, faction)` returns false for Hunger (faction==1) — intentional "Hunger eats faster instead" design (constants.rs:183), but gameplay logic now has faction-specific branching. This violates "symmetric gameplay, asymmetric aesthetics" unless the eat-faster compensation is actually wired up.
-9. **setup.rs uses `rand::thread_rng()`** at line 488 for galaxy visuals (seed, colors, tilt, galaxy_type). These are visual-only and never read by FixedUpdate sim, so no desync. Flag only because thread_rng anywhere in setup is a trap if anyone later reads these for game logic.
-10. **Spec drift** — SPEC.md still describes: 20K/1K/4K pools, single source file, UNLOCK_ORDER fixed order, 7 unlock costs starting at 50. Current code: 30K/1K/500/800 pools, 18 source files, per-faction unlock tables all at 100-200, BUILD always free + 6 unlockable. Spec needs updating or code needs reverting.
+See report below for the full list. Top items:
 
-**Notes:**
-- `auto_connect_nodes` + `network_connectivity_system` split is clean and deterministic (uses stored `NetworkConnections`, BFS through visited HashSet with deterministic query order).
-- Headless CLI via `--headless-host`, `--headless-join ROOM`, `--relay ADDR` flags is correctly wired through FixedUpdate (systems.rs:4366 headless_auto_play).
-- Name rebrand "Clash" → "One Googol, A.D." is consistent across window title, lobby UI, relay server banner, and Cargo.toml. Version bumped 0.1.0 → 0.8.0.
-- All 16+ scenarios collapsed to one "Sandbox" (AI disabled). This was a deliberate simplification but removes the debug mission picker per project_campaign memory.
-- Render pool split is 1/3/1/3/1/3 across factions but Whisper no longer uses its third — opportunity to free ~10K entity slots or redistribute.
-- `bubble.rs`, `galaxy.rs`, `hunger_mat.rs`, `proof_edge.rs`, `space_bg.rs` are all visual-only shader/material modules. Do not touch game state. Safe.
-- `polyhedra.rs` is a geometry helper (octahedron, etc.) — pure function, safe.
+### Build status
+- `cargo check`: clean (17.6s).
+- `cargo clippy`: clean of errors. 4 distinct warnings:
+  - `collapsible_if` at systems.rs:1062
+  - `manual_range_contains` at net.rs:841
+  - `len_zero` at main.rs:457 (test code)
+  - `field_reassign_with_default` at main.rs:958 (test code)
+- One `// TODO` comment in net.rs:144 (state snapshot for desync correction).
+
+### Critical hygiene flags
+1. **`systems.rs` is 6,004 lines / 52 systems** — split into `systems/` module subfiles (the empty `src/systems/` dir already exists).
+2. **`spawn_node` (~380 lines, systems.rs:2053-2433)** branches `if owner == 2 / == 1 / == 0` for entirely separate codepaths — the canonical place for `FactionBehaviors`-style trait dispatch.
+3. **`selection_ring_system` allocates a fresh Mesh + StandardMaterial every frame for every selected entity** (systems.rs:5751-5785). Despawns + respawns → asset table grows unboundedly. Cache the handles in a Resource.
+4. **`net_flag_name` is a 1-line wrapper around `net_name`** (systems.rs:19-21) — should be deleted, all 4 call sites point directly at `net_name`.
+5. **`whisper_node_color` is a "legacy" wrapper around `whisper_node_style`** (constants.rs:93-97) used in 3 places. Either delete the wrapper or update callers.
+6. **Whisper steerer is dead code in practice** — `swarm_spawn_system` skips owner==2 (systems.rs:287), so Whisper has zero particles, so `WhisperBehavior::steer_particle` and `particle_lifetimes` snapshot work is never exercised. Keep the trait impl for symmetry but consider gating.
+7. **Empty `src/systems/` directory** sitting next to `systems.rs` — leftover from a planned split. Either commit to the split or remove the dir.
+8. **`use crate::factions::SteerResult;` mid-file** at systems.rs:786 — should be hoisted to the top imports.
+9. **Proof grid math duplicated** between `ProofBehavior` (factions/proof.rs:14-53) and `ProofGridTransform` (types.rs:307-402). Two parallel implementations with separate origins; `ProofGridTransform` is canonical (used by build/render/AI), `ProofBehavior` carries its own copy that defaults to identity.
+10. **proof_grid_angle computed twice** in setup.rs (lines 137-155 and 376-397) — should be computed once at the top.
+
+## Patterns to Watch
+- Faction-id literals `owner == 0/1/2`, `o.0 == 2`, etc. occur 30+ times in systems.rs — many should dispatch through the FactionBehaviors trait or a faction enum, but some are appropriately scoped to faction-specific systems. Triage rather than blanket refactor.
+- The `dead_code` allow attributes are scattered across types.rs and net.rs — unused fields are a smell that someone left half-implemented features in.
