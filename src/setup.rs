@@ -134,13 +134,13 @@ pub(crate) fn setup(
     let player_base = scenario.player_base_pos;
     let enemy_base = scenario.enemies.first().map(|e| e.base_pos).unwrap_or(Vec3::ZERO);
 
-    // --- Compute Proof grid angle early so home bases can use it ---
-    let proof_grid_angle = if scenario.player_faction == 0 {
+    // --- Compute Proof grid transform once (used by home bases, pre-placed nodes, and as a Resource) ---
+    let proof_grid_transform: Option<ProofGridTransform> = if scenario.player_faction == 0 {
         let home = Vec2::new(player_base.x, player_base.z);
         let enemies: Vec<Vec2> = scenario.enemies.iter()
             .map(|e| Vec2::new(e.base_pos.x, e.base_pos.z))
             .collect();
-        ProofGridTransform::from_bases(home, &enemies).angle
+        Some(ProofGridTransform::from_bases(home, &enemies))
     } else if let Some(pe) = scenario.enemies.iter().find(|e| e.faction == 0) {
         let home = Vec2::new(pe.base_pos.x, pe.base_pos.z);
         let mut enemies: Vec<Vec2> = vec![Vec2::new(player_base.x, player_base.z)];
@@ -149,19 +149,13 @@ pub(crate) fn setup(
                 enemies.push(Vec2::new(e.base_pos.x, e.base_pos.z));
             }
         }
-        ProofGridTransform::from_bases(home, &enemies).angle
+        Some(ProofGridTransform::from_bases(home, &enemies))
     } else {
-        0.0
+        None
     };
+    let proof_grid_angle = proof_grid_transform.as_ref().map(|t| t.angle).unwrap_or(0.0);
 
     // --- Home Bases ---
-    let faction_mesh = |faction: u8, meshes: &mut ResMut<Assets<Mesh>>| -> Handle<Mesh> {
-        match faction {
-            0 => meshes.add(crate::polyhedra::octahedron().to_mesh(6.0)), // Proof: octahedron (d8)
-            1 => meshes.add(Mesh::from(bevy::math::primitives::Cylinder::new(5.5, 0.8))),
-            _ => meshes.add(Mesh::from(bevy::math::primitives::Cuboid::new(8.0, 1.5, 8.0))),
-        }
-    };
     let faction_color = |faction: u8| -> (f32, f32, f32) {
         FACTION_COLORS[faction.min(2) as usize]
     };
@@ -186,57 +180,12 @@ pub(crate) fn setup(
     };
 
     // Player home base
-    let player_mesh = faction_mesh(scenario.player_faction, &mut meshes);
-    let (pr, pg, pb_c) = faction_color(scenario.player_faction);
-    let pb = if scenario.player_faction == 2 {
-        // Whisper: tendril descending from above
-        let (base_col, edge_col, _, _) = whisper_node_style(NET_BUILD);
-        let bubble_mat = bubble_materials.add(crate::bubble::BubbleMaterial {
-            time: 0.0, tint_strength: 0.15, ripple_pattern: 5.0, ripple_strength: 0.8, base_color: base_col, edge_color: edge_col,
-        });
-        let tendril = crate::systems::generate_whisper_tendril(0.5, 7.5, 20.0, 0.0, 20, 28);
-        commands.spawn((
-            Mesh3d(meshes.add(tendril)),
-            MeshMaterial3d(bubble_mat),
-            Transform::from_translation(player_base),
-            Building, Owner(scenario.player_faction),
-            Health { current: 2000, max: 2000 },
-            HomeBase {
-                unlocked_networks: scenario.player_start_networks,
-                resources: scenario.player_start_resources,
-                research_progress: 0.0,
-            },
-            WhisperTendril { base_flare_radius: 7.5, zone_hp_ratio: 1.0, last_base_y: 0.0 },
-            bevy::render::view::NoFrustumCulling,
-        )).id()
-    } else if scenario.player_faction == 1 {
-        // Hunger: worm swarm home base
-        spawn_hunger_home_base(
-            &mut commands, &mut meshes, &mut materials, &mut hunger_materials,
-            player_base, scenario.player_faction,
-            2000, scenario.player_start_networks, scenario.player_start_resources,
-            0.0, &emissive,
-        )
-    } else {
-        let base_transform = if scenario.player_faction == 0 {
-            Transform::from_translation(player_base)
-                .with_rotation(Quat::from_rotation_y(-proof_grid_angle))
-        } else {
-            Transform::from_translation(player_base)
-        };
-        commands.spawn((
-            Mesh3d(player_mesh),
-            MeshMaterial3d(faction_material(pr, pg, pb_c, 12.0, scenario.player_faction, &mut materials)),
-            base_transform,
-            Building, Owner(scenario.player_faction),
-            Health { current: 2000, max: 2000 },
-            HomeBase {
-                unlocked_networks: scenario.player_start_networks,
-                resources: scenario.player_start_resources,
-                research_progress: 0.0,
-            },
-        )).id()
-    };
+    let pb = spawn_home_base(
+        &mut commands, &mut meshes, &mut materials, &mut bubble_materials, &mut hunger_materials,
+        player_base, scenario.player_faction, 2000,
+        scenario.player_start_networks, scenario.player_start_resources,
+        0.0, proof_grid_angle, &emissive,
+    );
     spawn_health_bar(&mut commands, pb, &bg_mesh, &fill_mesh, &bg_mat, &fill_mat, 2.5);
     if scenario.player_start_networks & NET_SWARM != 0 {
         commands.entity(pb).insert(SwarmSpawner { target: enemy_base, rate: 3 });
@@ -275,13 +224,7 @@ pub(crate) fn setup(
     if scenario.player_faction == 0 {
         let grid_radius = 10i32;
         let cap = PROOF_SWARM_CAP[1.min(PROOF_SWARM_CAP.len() - 1)];
-        let proof_grid = ProofGridTransform::from_bases(
-            Vec2::new(player_base.x, player_base.z),
-            &scenario.enemies.iter()
-                .map(|e| Vec2::new(e.base_pos.x, e.base_pos.z))
-                .collect::<Vec<_>>(),
-        );
-        commands.insert_resource(proof_grid.clone());
+        let proof_grid = proof_grid_transform.clone().expect("Proof player must have grid transform");
         let mut count = 0;
         for gx in -grid_radius..=grid_radius {
             for gz in -grid_radius..=grid_radius {
@@ -313,87 +256,26 @@ pub(crate) fn setup(
 
     // Enemy home bases (from scenario)
     for enemy in &scenario.enemies {
-        let eb_entity = if enemy.faction == 2 {
-            // Whisper enemy: bubble shader
-            let (base_col, edge_col, _, _) = whisper_node_style(NET_BUILD);
-            let bmat = bubble_materials.add(crate::bubble::BubbleMaterial {
-                time: 0.0, tint_strength: 0.15, ripple_pattern: 5.0, ripple_strength: 0.8, base_color: base_col, edge_color: edge_col,
-            });
-            let tendril = crate::systems::generate_whisper_tendril(0.5, 7.5, 20.0, 0.0, 20, 28);
-            commands.spawn((
-                Mesh3d(meshes.add(tendril)),
-                MeshMaterial3d(bmat),
-                Transform::from_translation(enemy.base_pos),
-                Building, Owner(enemy.faction),
-                Health { current: enemy.hp, max: enemy.hp },
-                HomeBase {
-                    unlocked_networks: enemy.start_networks,
-                    resources: enemy.start_resources,
-                    research_progress: 0.0,
-                },
-                WhisperTendril { base_flare_radius: 7.5, zone_hp_ratio: 1.0, last_base_y: 0.0 },
-                bevy::render::view::NoFrustumCulling,
-            )).id()
-        } else if enemy.faction == 1 {
-            // Hunger enemy: worm swarm home base
-            let eseed = enemy.base_pos.x * 3.1 + enemy.base_pos.z * 7.7;
-            spawn_hunger_home_base(
-                &mut commands, &mut meshes, &mut materials, &mut hunger_materials,
-                enemy.base_pos, enemy.faction,
-                enemy.hp, enemy.start_networks, enemy.start_resources,
-                eseed, &emissive,
-            )
+        let eseed = if enemy.faction == 1 {
+            enemy.base_pos.x * 3.1 + enemy.base_pos.z * 7.7
         } else {
-            let emesh = faction_mesh(enemy.faction, &mut meshes);
-            let (er, eg, eb) = faction_color(enemy.faction);
-            let enemy_transform = if enemy.faction == 0 {
-                Transform::from_translation(enemy.base_pos)
-                    .with_rotation(Quat::from_rotation_y(-proof_grid_angle))
-            } else {
-                Transform::from_translation(enemy.base_pos)
-            };
-            commands.spawn((
-                Mesh3d(emesh),
-                MeshMaterial3d(faction_material(er, eg, eb, 12.0, enemy.faction, &mut materials)),
-                enemy_transform,
-                Building, Owner(enemy.faction),
-                Health { current: enemy.hp, max: enemy.hp },
-                HomeBase {
-                    unlocked_networks: enemy.start_networks,
-                    resources: enemy.start_resources,
-                    research_progress: 0.0,
-                },
-            )).id()
+            0.0
         };
+        let eb_entity = spawn_home_base(
+            &mut commands, &mut meshes, &mut materials, &mut bubble_materials, &mut hunger_materials,
+            enemy.base_pos, enemy.faction, enemy.hp,
+            enemy.start_networks, enemy.start_resources,
+            eseed, proof_grid_angle, &emissive,
+        );
         spawn_health_bar(&mut commands, eb_entity, &bg_mesh, &fill_mesh, &bg_mat, &fill_mat, 2.5);
         if enemy.start_networks & NET_SWARM != 0 {
             commands.entity(eb_entity).insert(SwarmSpawner { target: player_base, rate: 3 });
         }
-
     }
 
-    // Compute Proof grid transform (rotation so enemies are at 45° diagonal)
-    if scenario.player_faction == 0 {
-        let home = bevy::math::Vec2::new(player_base.x, player_base.z);
-        let enemies: Vec<bevy::math::Vec2> = scenario.enemies.iter()
-            .map(|e| bevy::math::Vec2::new(e.base_pos.x, e.base_pos.z))
-            .collect();
-        commands.insert_resource(ProofGridTransform::from_bases(home, &enemies));
-    } else {
-        // Find the Proof player among the enemies
-        let proof_enemy = scenario.enemies.iter().find(|e| e.faction == 0);
-        if let Some(pe) = proof_enemy {
-            let home = bevy::math::Vec2::new(pe.base_pos.x, pe.base_pos.z);
-            let mut enemies: Vec<bevy::math::Vec2> = vec![
-                bevy::math::Vec2::new(player_base.x, player_base.z)
-            ];
-            for e in &scenario.enemies {
-                if e.faction != 0 {
-                    enemies.push(bevy::math::Vec2::new(e.base_pos.x, e.base_pos.z));
-                }
-            }
-            commands.insert_resource(ProofGridTransform::from_bases(home, &enemies));
-        }
+    // Insert Proof grid transform as a Resource (computed once at top of setup)
+    if let Some(t) = proof_grid_transform.as_ref() {
+        commands.insert_resource(t.clone());
     }
 
     // Set Whisper field grid origin to the Whisper home base
@@ -691,6 +573,7 @@ pub(crate) fn setup(
         meshes.add(Mesh::from(bevy::math::primitives::Cone { radius: 0.4, height: 1.2 })), // 2: Striker
         meshes.add(Mesh::from(bevy::math::primitives::Capsule3d::new(0.3, 1.0))), // 3: LineSweeper
     ];
+    let (pr, pg, pb_c) = faction_color(scenario.player_faction);
     let unit_mat = faction_material(pr, pg, pb_c, 12.0, scenario.player_faction, &mut materials);
     for &(pos, kind) in &scenario.player_start_units {
         let mesh = unit_meshes[kind as usize % 4].clone();
@@ -930,6 +813,71 @@ pub(crate) fn setup(
             ..default()
         },
     ));
+}
+
+/// Spawn a home base for any faction. Dispatches to faction-specific visuals.
+/// Returns the root entity id. Caller is responsible for health bar and SwarmSpawner.
+#[allow(clippy::too_many_arguments)]
+fn spawn_home_base(
+    commands: &mut Commands,
+    meshes: &mut ResMut<Assets<Mesh>>,
+    materials: &mut ResMut<Assets<StandardMaterial>>,
+    bubble_materials: &mut ResMut<Assets<crate::bubble::BubbleMaterial>>,
+    hunger_materials: &mut ResMut<Assets<crate::hunger_mat::HungerMaterial>>,
+    pos: Vec3,
+    faction: u8,
+    hp: i32,
+    unlocked_networks: u8,
+    resources: f32,
+    hunger_seed: f32,
+    proof_grid_angle: f32,
+    emissive: &impl Fn(f32, f32, f32, f32) -> StandardMaterial,
+) -> Entity {
+    let home_base = HomeBase {
+        unlocked_networks,
+        resources,
+        research_progress: 0.0,
+    };
+
+    if faction == 2 {
+        let (base_col, edge_col, _, _) = whisper_node_style(NET_BUILD);
+        let bubble_mat = bubble_materials.add(crate::bubble::BubbleMaterial {
+            time: 0.0, tint_strength: 0.15, ripple_pattern: 5.0, ripple_strength: 0.8, base_color: base_col, edge_color: edge_col,
+        });
+        let tendril = crate::systems::generate_whisper_tendril(0.5, 7.5, 20.0, 0.0, 20, 28);
+        commands.spawn((
+            Mesh3d(meshes.add(tendril)),
+            MeshMaterial3d(bubble_mat),
+            Transform::from_translation(pos),
+            Building, Owner(faction),
+            Health { current: hp, max: hp },
+            home_base,
+            WhisperTendril { base_flare_radius: 7.5, zone_hp_ratio: 1.0, last_base_y: 0.0 },
+            bevy::render::view::NoFrustumCulling,
+        )).id()
+    } else if faction == 1 {
+        spawn_hunger_home_base(
+            commands, meshes, materials, hunger_materials,
+            pos, faction, hp, unlocked_networks, resources, hunger_seed, emissive,
+        )
+    } else {
+        let mesh = meshes.add(crate::polyhedra::octahedron().to_mesh(6.0));
+        let (r, g, b) = FACTION_COLORS[faction.min(2) as usize];
+        let mat = materials.add(emissive(r, g, b, 12.0));
+        let transform = if faction == 0 {
+            Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(-proof_grid_angle))
+        } else {
+            Transform::from_translation(pos)
+        };
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(mat),
+            transform,
+            Building, Owner(faction),
+            Health { current: hp, max: hp },
+            home_base,
+        )).id()
+    }
 }
 
 /// Spawn a Hunger faction home base entity: a worm-swarm sphere cluster parented to a root entity.
